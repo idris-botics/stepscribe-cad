@@ -39,7 +39,7 @@ _HIDDEN = {"Cc", "Cf", "Cs", "Co", "Cn"}  # controls, zero-width and bidi marks,
 _SPACES = re.compile(r"\s+")
 
 
-def clean_name(raw: str | None) -> str:
+def clean_name(raw: str | None, limit: int = MAX_NAME) -> str:
     """A label that is safe to print anywhere; ``""`` when nothing usable is left.
 
     Callers fall back to a generated name for ``""``.
@@ -53,6 +53,6 @@ def clean_name(raw: str | None) -> str:
     text = _LOOSE_UNDERSCORE.sub(" ", text.translate(_SAFE))
     text = _ENTITY.sub("+", text)
     text = _SPACES.sub(" ", text).strip()
-    if len(text) > MAX_NAME:
-        text = text[: MAX_NAME - 1].rstrip() + "…"
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip() + "…"
     return text

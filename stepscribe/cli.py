@@ -943,7 +943,11 @@ def answer(
         str | None, typer.Option("--id", help="Question ID, e.g. QD4A1E6.")
     ] = None,
     value: Annotated[
-        str | None, typer.Option("--value", help="The answer (a, b for several).")
+        str | None,
+        typer.Option(
+            "--value",
+            help="The answer (a, b for several), or your own words if no choice fits.",
+        ),
     ] = None,
     note: Annotated[
         str | None, typer.Option("--note", help="A remark kept with the answer.")

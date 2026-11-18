@@ -401,8 +401,13 @@ function understandingTab() {
     + (u.stability ? `<div class="sec">Stability</div><p>${esc(u.stability)}</p>` : '')
     + (u.answers.length ? `<div class="sec">Your answers</div>${list(u.answers.map(a => `${a.status === 'answered' ? 'Confirmed by designer' : a.status === 'not_sure' ? 'Designer unsure' : 'Skipped'}: ${a.question}${a.status === 'answered' ? ' -> ' + (Array.isArray(a.value) ? a.value.join(', ') : a.value) : ''}`))}` : '');
 }
+const ASK_OTHER = `<label class="other">Or answer in your own words <span class="mute">(optional)</span><textarea id="askOther" maxlength="600" placeholder="Type it here if none of the choices fits. It is kept as your own answer."></textarea></label>`;
 function askControls(q) {
   const opts = q.options || [];
+  const choice = q.answer_type === 'single_choice' || q.answer_type === 'multi_choice' || q.answer_type === 'yes_no';
+  return askChoices(q, opts) + (choice ? ASK_OTHER : '');
+}
+function askChoices(q, opts) {
   if (q.answer_type === 'single_choice' || q.answer_type === 'yes_no') {
     const list2 = q.answer_type === 'yes_no' && !opts.length ? [{value: 'yes', label: 'Yes'}, {value: 'no', label: 'No'}] : opts;
     return list2.map(o => `<label class="opt"><input type="radio" name="askopt" value="${esc(o.value)}" ${o.value === q.default_guess ? 'checked' : ''}> ${esc(o.label)}${o.value === q.default_guess ? ' <span class="mute">(my guess)</span>' : ''}</label>`).join('');
@@ -411,9 +416,11 @@ function askControls(q) {
   if (q.answer_type === 'number' || q.answer_type === 'number_with_unit') return `<label>Your number${q.unit ? ' (' + esc(q.unit) + ')' : ''}<input type="text" id="askNum" placeholder="e.g. 300"></label>`;
   return `<textarea id="askTxt" placeholder="Your answer. A best guess is fine."></textarea>`;
 }
+function askTyped() { const t = document.getElementById('askOther'); return t ? t.value.trim() : ''; }
 function askValue(q) {
-  if (q.answer_type === 'single_choice' || q.answer_type === 'yes_no') { const c = document.querySelector('input[name=askopt]:checked'); return c ? c.value : null; }
-  if (q.answer_type === 'multi_choice') return [...document.querySelectorAll('input[name=askopt]:checked')].map(c => c.value);
+  const typed = askTyped();
+  if (q.answer_type === 'single_choice' || q.answer_type === 'yes_no') { const c = document.querySelector('input[name=askopt]:checked'); return typed || (c ? c.value : null); }
+  if (q.answer_type === 'multi_choice') { const v = [...document.querySelectorAll('input[name=askopt]:checked')].map(c => c.value); return typed ? [...v, typed] : v; }
   if (q.answer_type === 'number' || q.answer_type === 'number_with_unit') return $('askNum').value.trim() || null;
   return $('askTxt').value.trim() || null;
 }

@@ -18,7 +18,10 @@ from stepscribe.models.schema import Question
 from stepscribe.understanding.answers import AnswerError
 from stepscribe.understanding.session import Session
 
-HELP = "number = choose | Enter = accept the guess | s = skip | ? = not sure | b = back | d = done"
+HELP = (
+    "number = choose | or type your own answer | Enter = accept the guess | s = skip | ? = not sure"
+    " | b = back | d = done"
+)
 
 
 def parse_answer(q: Question, raw: str) -> tuple[str, Any] | str | None:
@@ -37,25 +40,35 @@ def parse_answer(q: Question, raw: str) -> tuple[str, Any] | str | None:
         return ("answered", q.default_guess) if q.default_guess else None
     options = q.options or []
     if q.answer_type in ("single_choice", "yes_no") and options:
-        if text.isdigit() and 1 <= int(text) <= len(options):
-            return ("answered", options[int(text) - 1].value)
+        if text.isdigit():  # a bare number is a choice; one out of range is a slip, not an answer
+            return (
+                ("answered", options[int(text) - 1].value)
+                if 1 <= int(text) <= len(options)
+                else None
+            )
         match = next((o for o in options if o.value == text or o.label.lower() == low), None)
-        return ("answered", match.value) if match else None
+        return (
+            "answered",
+            match.value if match else text,
+        )  # other words: the designer's own answer
     if q.answer_type == "multi_choice" and options:
-        picks = [t.strip() for t in text.split(",") if t.strip()]
-        values = []
-        for t in picks:
+        values: list[str] = []
+        for t in (t.strip() for t in text.split(",")):
+            if not t:
+                continue
             if t.isdigit() and 1 <= int(t) <= len(options):
                 values.append(options[int(t) - 1].value)
-            else:
+            elif t.isdigit():
                 return None
+            else:
+                values.append(t)  # typed words: kept as the designer's own answer
         return ("answered", values) if values else None
     if q.answer_type == "yes_no":
         if low in ("y", "yes"):
             return ("answered", "yes")
         if low in ("n", "no"):
             return ("answered", "no")
-        return None
+        return ("answered", text)
     if q.answer_type in ("number", "number_with_unit"):
         try:
             return ("answered", float(text.split()[0]))
