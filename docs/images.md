@@ -70,3 +70,22 @@ Every label drawn on an extra image is an ID (`PRT`, `H`, `P`, `W`, ...) or a nu
 ## Wall-thickness heat map (`full`, only where thickness was sampled)
 
 `images/parts/PRT001_walls.png`, per part with a sampled wall thickness: the part in grey with a dot at every visible sample, coloured red (thinnest) through yellow to blue (thickest), with the scale in mm in the corner and "estimate" in the title. The samples are those of the analysis (rays through the material from random points of plane and cylinder faces, same seed and count), so the thinnest value matches the report's wall thickness; it is an estimate, not a measurement of every wall. A part with no sampled thickness (the analysis was run without it, or the part is too large to cast against) is skipped and the index says so.
+
+## Choosing groups instead of a set: `--include`
+
+`pack` and `export` also take `--include`, a comma list of what to add to the overview pictures (which are always drawn when
+pictures are on). It replaces `--images`; `--image-max-side` still applies.
+
+| Group | What it adds |
+|---|---|
+| `dimensions` | the three-view drawing of each part, and the Dimensions section of each part file |
+| `holes` | the hole map |
+| `features` | the feature highlights |
+| `sections` | a section view |
+| `thickness` | the wall-thickness map |
+| `weak` | the weak-spot overlay |
+| `assembly` | contacts, links, kinematic diagram and joint ranges (where the model has them) |
+
+`--include none` means no pictures. A group that is not chosen is not rendered, so a smaller choice saves time and disk space.
+The Dimensions section of the part files is written by default (and with `--include dimensions`), and left out when `--include`
+names other groups only. Without `--include` nothing changes.
