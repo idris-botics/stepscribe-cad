@@ -262,6 +262,20 @@ def dimension_block() -> Shape:
     return block
 
 
+def bearing_unit_three_solids() -> Shape:
+    """Three unnamed solids in a file whose NAME holds the word "bearing" (F023): a shaft, a ring
+    and a housing block. Nothing in the file says that any of them is a bearing."""
+    shaft = Rot(0, 90, 0) * Cylinder(4, 80)
+    ring = Pos(20, 0, 0) * Rot(0, 90, 0) * (Cylinder(11, 7) - Cylinder(4.02, 7))
+    housing = Pos(20, 0, 0) * Box(20, 30, 30) - Pos(20, 0, 0) * Rot(0, 90, 0) * Cylinder(11, 20)
+    return Compound([shaft, ring, housing])
+
+
+def steel_two_blocks() -> Shape:
+    """Two unnamed solids in a file whose NAME holds the word "steel" (it says nothing about them)."""
+    return Compound([Box(10, 10, 10), Pos(30, 0, 0) * Box(5, 5, 5)])
+
+
 FIXTURES: dict[str, Callable[[], Shape]] = {
     "cube_10": cube_10,
     "plate_4xM3": plate_4xm3,
@@ -293,6 +307,8 @@ FIXTURES: dict[str, Callable[[], Shape]] = {
     "feature_notes_plate": feature_notes_plate,
     "feature_notes_step": feature_notes_step,
     "dimension_block": dimension_block,
+    "bearing_unit_three_solids": bearing_unit_three_solids,
+    "steel_two_blocks": steel_two_blocks,
 }
 
 

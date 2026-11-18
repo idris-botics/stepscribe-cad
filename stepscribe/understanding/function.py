@@ -28,6 +28,7 @@ from stepscribe.models.schema import (
     SubassemblyRole,
     WeakSpot,
 )
+from stepscribe.semantics.names import hint_name
 from stepscribe.understanding.arm_check import (
     Headline,
     arm_headline,
@@ -173,7 +174,7 @@ def part_score(part: Part, scorer: Scorer, c: dict) -> None:  # type: ignore[typ
         if kind in c["hardware"] and "in the name" in part.hardware_guess:
             # recognised from the name alone: the same low, labelled evidence as any other name hit
             blocked = kind in c["holder_blocks"] and name_hits(
-                [part.name], {"holder": c["holder_words"]}
+                [hint_name(part.name, part.source_file)], {"holder": c["holder_words"]}
             )
             if not blocked:
                 scorer.add(
@@ -408,7 +409,13 @@ def score_instances(
                     f"a toothed wheel of {m.id}: {m.description}",
                 )
     _position_evidence(ctx, scorers, c, asm.up_axis)
-    names = {i.id: [i.name, i.ap.part.name] for i in ctx.insts}
+    names = {
+        i.id: [
+            hint_name(i.name, i.ap.part.source_file),
+            hint_name(i.ap.part.name, i.ap.part.source_file),
+        ]
+        for i in ctx.insts
+    }
     for iid, nm in names.items():
         for role, word in name_role_hits(nm, c).items():
             scorers[iid].add(
@@ -543,7 +550,7 @@ def assign_single_part_roles(analysis: Analysis) -> None:
             continue
         s = Scorer()
         part_score(ap.part, s, c)
-        for role, word in name_role_hits([ap.part.name], c).items():
+        for role, word in name_role_hits([hint_name(ap.part.name, ap.part.source_file)], c).items():
             s.add(
                 {role: c["name_weight"]},
                 f"name:{word}",
