@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from build123d import (
+    Axis,
     Box,
     Compound,
     Cone,
@@ -217,6 +218,32 @@ def cross_drilled_block() -> Shape:
     return Box(30, 30, 30) - Cylinder(3, 40) - Rot(0, 90, 0) * Cylinder(2, 40)
 
 
+def feature_notes_block() -> Shape:
+    """A 40 x 30 x 20 block with one feature of each kind that T043 names.
+
+    - a 0.5 wide, 1 deep groove up the whole +X wall (opens toward +Z and -Z),
+    - a short blind groove 0.5 x 10 x 1 in the same wall,
+    - a 10 x 10 pocket 2 deep in the top face,
+    - a V notch in the -Y edge of the top face.
+    """
+    block = Box(40, 30, 20)
+    block -= Pos(20, 8, 0) * Box(2, 0.5, 20)
+    block -= Pos(19.5, -8, 0) * Box(1, 0.5, 10)
+    block -= Pos(-8, 0, 9) * Box(10, 10, 2.0001)
+    block -= Pos(8, -15, 10) * Box(3, 3, 3).rotate(Axis.Y, 45)
+    return block
+
+
+def feature_notes_plate() -> Shape:
+    """A 40 x 30 x 3 plate with a 2 x 30 through slot (it splits the plate: use a shorter one)."""
+    return Box(40, 30, 3) - Box(30, 2, 3)
+
+
+def feature_notes_step() -> Shape:
+    """A pocket 2 deep with a smaller pocket 1.5 deeper in its floor: one stepped cut-out."""
+    return Box(40, 30, 20) - Pos(0, 0, 9) * Box(10, 10, 2.0001) - Pos(0, 0, 7.5) * Box(4, 4, 2)
+
+
 FIXTURES: dict[str, Callable[[], Shape]] = {
     "cube_10": cube_10,
     "plate_4xM3": plate_4xm3,
@@ -244,6 +271,9 @@ FIXTURES: dict[str, Callable[[], Shape]] = {
     "open_edge_hole": open_edge_hole,
     "near_edge_hole": near_edge_hole,
     "cross_drilled_block": cross_drilled_block,
+    "feature_notes_block": feature_notes_block,
+    "feature_notes_plate": feature_notes_plate,
+    "feature_notes_step": feature_notes_step,
 }
 
 
