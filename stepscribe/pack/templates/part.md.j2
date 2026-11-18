@@ -88,6 +88,13 @@ Cut-out patterns:
 - Chamfers (distance, mm): {{ c.chamfers | join(', ') }}
 {% endif %}
 {% endif %}
+{% if c.dims %}
+
+## Dimensions (part axes, mm)
+{% for r in c.dims %}
+{{ r }}
+{% endfor %}
+{% endif %}
 {% if c.recon %}
 
 ## Reconstruction (measured build recipe, part's own coordinates, mm)

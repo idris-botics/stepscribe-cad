@@ -244,6 +244,24 @@ def feature_notes_step() -> Shape:
     return Box(40, 30, 20) - Pos(0, 0, 9) * Box(10, 10, 2.0001) - Pos(0, 0, 7.5) * Box(4, 4, 2)
 
 
+def dimension_block() -> Shape:
+    """A 50 x 30 x 12 block (centred on the origin: z from -6 to 6) with known levels and features.
+
+    - the top at z = 6 and, over x < 0, a step down to z = 2,
+    - a 10 x 8 pocket 2 deep in the high part (floor at z = 4),
+    - two Ø4 through holes at (15, +-8) and a Ø3 blind hole 5 deep in the step (floor at z = -3),
+    - a 1 mm wide, 1 mm deep groove up the +X side.
+    """
+    block = Box(50, 30, 12)
+    block -= Pos(-12.5, 0, 4) * Box(25, 30, 4.0001)  # the step: x in [-25, 0], top at z = 2
+    block -= Pos(12, 0, 5) * Box(10, 8, 2.0001)  # pocket in the high part, floor at z = 4
+    for y in (-8, 8):
+        block -= Pos(15, y, 0) * Cylinder(2, 20)
+    block -= Pos(-15, 0, -0.5) * Cylinder(1.5, 5.0001)  # blind from the step, 5 deep
+    block -= Pos(25, 0, 0) * Box(2, 1, 12.0001)
+    return block
+
+
 FIXTURES: dict[str, Callable[[], Shape]] = {
     "cube_10": cube_10,
     "plate_4xM3": plate_4xm3,
@@ -274,6 +292,7 @@ FIXTURES: dict[str, Callable[[], Shape]] = {
     "feature_notes_block": feature_notes_block,
     "feature_notes_plate": feature_notes_plate,
     "feature_notes_step": feature_notes_step,
+    "dimension_block": dimension_block,
 }
 
 

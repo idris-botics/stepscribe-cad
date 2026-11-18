@@ -203,6 +203,23 @@ Every part in full detail, most important first.
 #### PRT001: Hole patterns
 - 4 × Ø3.4 THRU, rectangular 40.0 × 40.0 (2 × 2) (P001; holes H001, H002, H003, H004)
 
+#### PRT001: Dimensions (part axes, mm)
+- Axis-aligned size (X × Y × Z): 60.00 × 60.00 × 5.00 mm.
+- Bounds in the part's axes: x from -30.00 to 30.00, y from -30.00 to 30.00, z from -2.50 to 2.50 mm.
+- Minimum wall thickness (a sampled estimate): 5.00 mm.
+- X levels (position, which way the surface faces, its total area): -30.00 (faces -X, area 300.0 mm²), 30.00 (faces +X, area 300.0 mm²).
+- Y levels (position, which way the surface faces, its total area): -30.00 (faces -Y, area 300.0 mm²), 30.00 (faces +Y, area 300.0 mm²).
+- Z levels (position, which way the surface faces, its total area): -2.50 (faces -Z, area 3563.7 mm²), 2.50 (faces +Z, area 3563.7 mm²).
+
+Distance from the feature centre to the bounding-box faces is given in the order -X, +X, -Y, +Y, -Z, +Z. Positions are where a hole enters the part, or the centre of a cut-out's entry plane.
+
+| ID | Kind | Size | Position (x, y, z) | Depth | Distance to the box faces | Notes |
+|---|---|---|---|---|---|---|
+| H001 | hole | Ø3.40 | (-20.00, -20.00, 2.50) | through | 10.00, 50.00, 10.00, 50.00, 5.00, 0.00 | axis -Z, drilled from the +Z side; entry at the position shown |
+| H002 | hole | Ø3.40 | (-20.00, 20.00, 2.50) | through | 10.00, 50.00, 50.00, 10.00, 5.00, 0.00 | axis -Z, drilled from the +Z side; entry at the position shown |
+| H003 | hole | Ø3.40 | (20.00, -20.00, 2.50) | through | 50.00, 10.00, 10.00, 50.00, 5.00, 0.00 | axis -Z, drilled from the +Z side; entry at the position shown |
+| H004 | hole | Ø3.40 | (20.00, 20.00, 2.50) | through | 50.00, 10.00, 50.00, 10.00, 5.00, 0.00 | axis -Z, drilled from the +Z side; entry at the position shown |
+
 #### PRT001: Reconstruction (measured build recipe, part's own coordinates, mm)
 - Oriented box: centre (0.00, 0.00, 0.00), half sizes (30.00, 30.00, 2.50) along axes (0.000, -1.000, 0.000); (1.000, 0.000, 0.000); (0.000, 0.000, 1.000).
 - Axis-aligned bounds: min (-30.00, -30.00, -2.50), max (30.00, 30.00, 2.50).

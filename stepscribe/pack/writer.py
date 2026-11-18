@@ -96,6 +96,7 @@ def build_sections(
     front: str,
     images: list[str] | None = None,
     recon: dict[str, list[str]] | None = None,
+    dims: dict[str, list[str]] | None = None,
 ) -> PackSections:
     """Render Level 0 / assembly core / Level 1 / Level 2 text for every part."""
     conns, rels = connections_by_part(report), relations_by_part(report)
@@ -104,7 +105,11 @@ def build_sections(
     l1s = {p.id: level1_short(p) for p in ranked}
     l2 = {
         p.id: env.get_template("part.md.j2")
-        .render(c=level2_context(p, rels.get(p.id), (recon or {}).get(p.id), report))
+        .render(
+            c=level2_context(
+                p, rels.get(p.id), (recon or {}).get(p.id), report, (dims or {}).get(p.id)
+            )
+        )
         .rstrip()
         + "\n"
         for p in ranked
@@ -268,10 +273,12 @@ def write_pack_build(
         )
     if tracker is not None:
         tracker.stage("write", "writing the pack files")
+    from stepscribe.describe.dimensions import dimension_lines
     from stepscribe.describe.reconstruct import reconstruction
 
     recon = {ap.part.id: reconstruction(ap.part, ap.geom) for ap in analysis.parts}
-    sections = build_sections(report, root_name, env, up, front, images_written, recon)
+    dims = {ap.part.id: dimension_lines(ap.part, ap.geom) for ap in analysis.parts}
+    sections = build_sections(report, root_name, env, up, front, images_written, recon, dims)
 
     def put(rel: str, text: str) -> None:
         (folder / rel).write_text(text, encoding="utf-8", newline="\n")
