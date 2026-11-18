@@ -75,7 +75,7 @@ SEVERITY = {
 
 # image types of each set, in the order they are rendered (the basic set adds none)
 STANDARD_TYPES = ("holes", "views", "weak")
-FULL_ONLY_TYPES = ("features", "section", "walls")
+FULL_ONLY_TYPES = ("features", "section", "walls", "cuts")
 TYPES = {"standard": STANDARD_TYPES, "full": STANDARD_TYPES + FULL_ONLY_TYPES}
 # image types of the whole assembly (robots and assemblies only): module with make_assembly()
 STANDARD_ASSEMBLY_TYPES = ("contacts", "links", "kinematic")
@@ -96,7 +96,7 @@ GROUPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "dimensions": (("views",), ()),
     "holes": (("holes",), ()),
     "features": (("features",), ()),
-    "sections": (("section",), ()),
+    "sections": (("section", "cuts"), ()),
     "thickness": (("walls",), ()),
     "weak": (("weak",), ()),
     "assembly": ((), STANDARD_ASSEMBLY_TYPES + FULL_ONLY_ASSEMBLY_TYPES),
@@ -139,6 +139,16 @@ def is_extra_set(image_set: str) -> bool:
 def wants_dimensions(image_set: str) -> bool:
     """The Dimensions text is written unless the chosen groups leave "dimensions" out."""
     return not image_set.startswith(CUSTOM) or "dimensions" in groups_of(image_set)
+
+
+def wants_section_table(image_set: str) -> bool:
+    """The Cross-sections table is written for the full set or when "sections" is chosen.
+
+    It costs a few seconds for a part with many faces, so the quicker sets leave it out.
+    """
+    return image_set == "full" or (
+        image_set.startswith(CUSTOM) and "sections" in groups_of(image_set)
+    )
 
 
 def types_for(image_set: str) -> tuple[str, ...]:
@@ -415,6 +425,7 @@ MODULES: dict[str, str] = {
     "features": "stepscribe.render.feature_view",
     "section": "stepscribe.render.section_view",
     "walls": "stepscribe.render.wall_view",
+    "cuts": "stepscribe.render.cuts_view",
 }
 
 

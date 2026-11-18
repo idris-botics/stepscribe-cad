@@ -275,14 +275,23 @@ def write_pack_build(
         tracker.stage("write", "writing the pack files")
     from stepscribe.describe.dimensions import dimension_lines
     from stepscribe.describe.reconstruct import reconstruction
-    from stepscribe.render.extra_images import is_extra_set, wants_dimensions
+    from stepscribe.geometry.section_stack import section_lines, section_stack
+    from stepscribe.render.extra_images import is_extra_set, wants_dimensions, wants_section_table
 
     recon = {ap.part.id: reconstruction(ap.part, ap.geom) for ap in analysis.parts}
-    dims = (
-        {ap.part.id: dimension_lines(ap.part, ap.geom) for ap in analysis.parts}
-        if wants_dimensions(image_set)
-        else {}
-    )
+    dims: dict[str, list[str]] = {}
+    for ap in analysis.parts:
+        lines: list[str] = []
+        if wants_dimensions(image_set):
+            lines += dimension_lines(ap.part, ap.geom)
+        if wants_section_table(image_set):
+            try:
+                lines += ["", "### Cross-sections (part axes, mm)", ""]
+                lines += section_lines(section_stack(ap.geom))
+            except Exception as exc:  # noqa: BLE001 - never lose the pack over one table
+                lines.append(f"Cross-sections unavailable ({type(exc).__name__}).")
+        if lines:
+            dims[ap.part.id] = lines
     sections = build_sections(report, root_name, env, up, front, images_written, recon, dims)
 
     def put(rel: str, text: str) -> None:

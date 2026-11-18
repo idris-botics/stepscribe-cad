@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Cross-sections at every height where the shape changes.** Each part file of the `full` set, and of `--include sections`, gets a Cross-sections table along X, Y and Z: one row per stretch over which the cut stays the same, with the outline size, area, islands and holes, and the change heights. The heights come from where faces begin and end, not from a fixed grid; at most 24 rows per axis and the text says how many were left out. `--include sections` also draws `PRT001_cuts.png`, a flat sheet of the six cuts with the largest change. It adds a few seconds for a part with many faces, so `basic` and `standard` leave both out. The cut-by-plane picture is unchanged.
 - **Choose what to make with `--include`.** `pack` and `export` take a comma list of `dimensions`, `holes`, `features`, `sections`, `thickness`, `weak` and `assembly` (or `none`) instead of `--images`. The overview pictures are always drawn; only the chosen groups are added, and the Dimensions section of each part file is written only when `dimensions` is chosen. Without `--include` the output is unchanged (`--images` still works).
 - **Questions can be answered in your own words.** A choice question accepts typed text in the terminal interview, in `stepscribe answer --value`, and in a new text box on the page. The pack prints it as "Stated by the designer"; no stage reads it as a choice, so a typed sentence never becomes a role, material, process or joint. It is stored as `designer_text` with the words in the answer's note; the report schema is unchanged.
 

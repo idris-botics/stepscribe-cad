@@ -57,6 +57,7 @@ def test_a_custom_set_names_its_groups_and_maps_to_image_types() -> None:
         "views",
         "section",
         "walls",
+        "cuts",
     )
     assert assembly_types_for(custom_set(["assembly"])) == (
         "contacts",
@@ -110,7 +111,9 @@ def test_only_the_chosen_groups_are_written(step_files, tmp_path: Path) -> None:
     names = {p.name for p in (pack / "images" / "parts").glob("*.png")}
     assert "PRT001_holes.png" in names
     assert not {
-        n for n in names if n.endswith(("_views.png", "_weak.png", "_walls.png", "_section.png"))
+        n
+        for n in names
+        if n.endswith(("_views.png", "_weak.png", "_walls.png", "_section.png", "_cuts.png"))
     }
     assert any(n.endswith("_iso.png") for n in names)  # the overview pictures stay
     part = next((pack / "pack" / "03_parts").glob("PRT001*.md")).read_text(encoding="utf-8")
