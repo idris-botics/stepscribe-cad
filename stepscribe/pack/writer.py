@@ -23,6 +23,7 @@ from stepscribe.models.schema import Part, Report
 from stepscribe.pack.design_context import context_text, load_context
 from stepscribe.pack.meshes import DEFAULT_MAX_TRIANGLES, write_link_meshes
 from stepscribe.progress import Tracker
+from stepscribe.understanding.answers import answered_in_own_words, own_words_line
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 
@@ -148,6 +149,9 @@ def _qa_rows(report: Report) -> list[str]:
     }
     rows = []
     for a in u.answers:
+        if a.status == "answered" and answered_in_own_words(a.value):
+            rows.append(own_words_line(a.question or a.question_id, a.value, a.note))
+            continue
         value = f" -> {a.value}" if a.status == "answered" else ""
         note = f" (note: {a.note})" if a.note else ""
         rows.append(f"{word[a.status]}: {a.question or a.question_id}{value}{note}")

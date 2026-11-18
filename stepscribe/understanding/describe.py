@@ -10,6 +10,7 @@ from collections import Counter
 from stepscribe.assembly.file_frames import frame_hedge
 from stepscribe.describe.phrases import fmt
 from stepscribe.models.schema import Part, Report, Understanding, WeakSpot
+from stepscribe.understanding.answers import answered_in_own_words, own_words_line
 from stepscribe.understanding.process import is_complex_guess
 
 MAX_CORE_SPOTS = 8
@@ -98,10 +99,12 @@ def answers_section(u: Understanding, level: int = 2) -> list[str]:
     if confirmed:
         lines.append(f"{h} Confirmed by designer")
         for a in confirmed:
+            question = qtext.get(a.question_id, a.question_id)
+            if answered_in_own_words(a.value):
+                lines.append("- " + own_words_line(question, a.value, a.note))
+                continue
             note = f" ({a.note})" if a.note else ""
-            lines.append(
-                f"- Confirmed by designer: {qtext.get(a.question_id, a.question_id)} -> {a.value}{note}"
-            )
+            lines.append(f"- Confirmed by designer: {question} -> {a.value}{note}")
         lines.append("")
     if unsure:
         lines.append(f"{h} Designer unsure")

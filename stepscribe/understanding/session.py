@@ -19,7 +19,7 @@ import yaml
 from stepscribe.describe.phrases import fmt
 from stepscribe.models.schema import Question, Understanding
 from stepscribe.understanding import UnderstandingPipeline
-from stepscribe.understanding.answers import answers_from_context, validate_answer
+from stepscribe.understanding.answers import answers_from_context, typed_choice, validate_answer
 
 if TYPE_CHECKING:
     from stepscribe.analysis import AnalyzeOptions
@@ -150,6 +150,7 @@ class Session:
         asked = next((q for q in self.all_questions() if q.id == question_id), None)
         if asked is not None and status == "answered":
             validate_answer(asked, value)  # AnswerError: nothing is recorded
+            value, note = typed_choice(asked, value, note)  # the designer's own words
         before = _metrics(self.understanding, self.analysis)
         t0 = time.time()
         self.answers[question_id] = {

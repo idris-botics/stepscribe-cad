@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Questions can be answered in your own words.** A choice question accepts typed text in the terminal interview, in `stepscribe answer --value`, and in a new text box on the page. The pack prints it as "Stated by the designer"; no stage reads it as a choice, so a typed sentence never becomes a role, material, process or joint. It is stored as `designer_text` with the words in the answer's note; the report schema is unchanged.
+
 ## 2.1.0 (2026-11-09)
 
 The report schema is **0.7.0** (it was 0.6.0). Every new field is optional and appears only where it applies, so a report written under 0.6.0 still loads and the `report.json` of an input that touches none of this has only the new `schema_version`. Everything in 2.1 is an estimate from the file; no number here is an accuracy figure.
