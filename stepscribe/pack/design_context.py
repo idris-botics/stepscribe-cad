@@ -22,6 +22,14 @@ parts:                 # per-part material override, keyed by part name as shown
   # TopPlate:
   #   material: alu
   #   mass_g: 412.5      # a mass you measured, in grams: replaces the estimate (closed solids only)
+# joined:              # parts that are one rigid piece (glued, pressed, or fasteners missing from the CAD)
+#   - [PRT001, PRT002]
+#   - between: [PRT003, Base]
+#     how: "bonded with epoxy"
+# features:            # what a feature is for; printed beside it as "Stated by the designer"
+#   PRT001:            # a part ID or name
+#     PK001: "pocket for the board"            # a feature ID ...
+#     "hole@12.5, 3, 0": "screw into the lid"   # ... or kind@x,y,z (hole, cutout, slot, boss; part axes, mm)
 loads: ""              # expected forces, torques, payload (free text)
 # payload:             # a mass carried at the end of a robot arm: used for the static joint loads
 #   mass_kg: 2.5
@@ -47,6 +55,10 @@ def load_context(path: str | Path) -> dict[str, Any]:
     from stepscribe.geometry.designer_mass import parse_masses
 
     parse_masses(raw)  # a bad mass_g is refused here, with a message that names the part
+
+    from stepscribe.understanding.intent import parse_intent
+
+    parse_intent(raw)  # so is a joined: or features: entry that is not what it should be
     return {k: v for k, v in raw.items() if v not in (None, "", [], {})}
 
 
@@ -227,6 +239,8 @@ def context_text(ctx: dict[str, Any]) -> str:
     for key, value in ctx.items():
         if key == "answers":
             continue  # printed as a readable Q&A list in 04_design_context.md
+        if key in ("joined", "features"):
+            continue  # printed below from the parsed statements
         label = key.replace("_", " ")
         if isinstance(value, dict):
             inner = "; ".join(f"{k}: {v}" for k, v in value.items())
@@ -235,4 +249,19 @@ def context_text(ctx: dict[str, Any]) -> str:
             lines.append(f"- {label}: " + "; ".join(str(v) for v in value))
         else:
             lines.append(f"- {label}: {value}")
+    from stepscribe.understanding.intent import parse_intent
+
+    try:
+        intent = parse_intent(ctx)
+    except ValueError:
+        intent = None
+    if intent:
+        for j in intent.joined:
+            how = f" ({j.how})" if j.how else ""
+            lines.append(f"- joined: {j.a} and {j.b} are one rigid piece{how}")
+        if intent.features:
+            notes = "; ".join(
+                f"{(f.part + ' ') if f.part else ''}{f.target}: {f.note}" for f in intent.features
+            )
+            lines.append(f"- feature notes: {notes}")
     return "\n".join(lines)
