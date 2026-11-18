@@ -262,6 +262,13 @@ def dimension_block() -> Shape:
     return block
 
 
+def tiny_on_base() -> Shape:
+    """A 60 x 40 x 17 base with a 6 x 5 x 1.5 block (0.1 % of the volume) and a 16 x 16 x 3 block (1.9 %)."""
+    return Compound(
+        [Box(60, 40, 17), Pos(0, 0, 9.25) * Box(6, 5, 1.5), Pos(20, 0, 10) * Box(16, 16, 3)]
+    )
+
+
 FIXTURES: dict[str, Callable[[], Shape]] = {
     "cube_10": cube_10,
     "plate_4xM3": plate_4xm3,
@@ -293,6 +300,7 @@ FIXTURES: dict[str, Callable[[], Shape]] = {
     "feature_notes_plate": feature_notes_plate,
     "feature_notes_step": feature_notes_step,
     "dimension_block": dimension_block,
+    "tiny_on_base": tiny_on_base,
 }
 
 

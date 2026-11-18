@@ -21,6 +21,7 @@ from stepscribe.understanding.arm_check import is_robot
 from stepscribe.understanding.process import is_complex_guess, rules
 
 MAX_QUESTIONS = 10
+TINY_PART_VOLUME_SHARE = 0.01  # a part below this share of the design volume gets no role question
 GLOBAL_KINDS = ("purpose", "material", "process", "payload")
 CHEAPNESS = {
     "yes_no": 1.0,
@@ -214,8 +215,11 @@ def generate_questions(
             )
     # ---- per-part and per-joint questions
     gap = 0.1
+    total_volume = sum(x.mass.volume_mm3 for x in parts)
     for p in fab:
         roles = p.understanding.roles if p.understanding else []
+        if len(parts) > 1 and p.mass.volume_mm3 < TINY_PART_VOLUME_SHARE * total_volume:
+            continue  # a sliver of the design (a pad, a spacer): its role changes nothing worth asking
         if (
             len(roles) >= 2
             and roles[0].confidence - roles[1].confidence < gap
