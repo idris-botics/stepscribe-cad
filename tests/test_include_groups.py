@@ -30,6 +30,7 @@ def test_group_names_are_listed_in_one_place() -> None:
         "dimensions",
         "holes",
         "features",
+        "details",
         "sections",
         "thickness",
         "weak",

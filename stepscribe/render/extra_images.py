@@ -75,7 +75,7 @@ SEVERITY = {
 
 # image types of each set, in the order they are rendered (the basic set adds none)
 STANDARD_TYPES = ("holes", "views", "weak")
-FULL_ONLY_TYPES = ("features", "section", "walls", "cuts")
+FULL_ONLY_TYPES = ("features", "section", "walls", "cuts", "details")
 TYPES = {"standard": STANDARD_TYPES, "full": STANDARD_TYPES + FULL_ONLY_TYPES}
 # image types of the whole assembly (robots and assemblies only): module with make_assembly()
 STANDARD_ASSEMBLY_TYPES = ("contacts", "links", "kinematic")
@@ -96,6 +96,7 @@ GROUPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "dimensions": (("views",), ()),
     "holes": (("holes",), ()),
     "features": (("features",), ()),
+    "details": (("details",), ()),
     "sections": (("section", "cuts"), ()),
     "thickness": (("walls",), ()),
     "weak": (("weak",), ()),
@@ -426,6 +427,7 @@ MODULES: dict[str, str] = {
     "section": "stepscribe.render.section_view",
     "walls": "stepscribe.render.wall_view",
     "cuts": "stepscribe.render.cuts_view",
+    "details": "stepscribe.render.detail_view",
 }
 
 
