@@ -68,6 +68,10 @@ def applies(kind: str, part: Part, report: Report) -> bool:
         from stepscribe.describe.image_captions import part_weak_spots
 
         return bool(part_weak_spots(report, part))
+    if kind == "details":
+        from stepscribe.render.detail_view import detail_panels
+
+        return bool(detail_panels(part)[0])
     return True
 
 

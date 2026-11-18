@@ -281,7 +281,7 @@ def pack(
         str | None,
         typer.Option(
             "--include",
-            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
+            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, details, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
         ),
     ] = None,
     image_max_side: Annotated[
@@ -470,7 +470,7 @@ def export(
         str | None,
         typer.Option(
             "--include",
-            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
+            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, details, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
         ),
     ] = None,
     image_max_side: Annotated[

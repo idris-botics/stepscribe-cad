@@ -26,12 +26,15 @@ KINDS = {
     "section": "section view",
     "walls": "wall thickness heat map",
     "cuts": "cross-section sheet",
+    "details": "detail sheet",
     "contacts": "contact map",
     "links": "link colour map",
     "kinematic": "kinematic diagram",
     "ranges": "joint range image",
 }
-_NAME = re.compile(r"^images/parts/(PRT\d+)_(holes|views|weak|features|section|walls|cuts)\.png$")
+_NAME = re.compile(
+    r"^images/parts/(PRT\d+)_(holes|views|weak|features|section|walls|cuts|details)\.png$"
+)
 _ASSEMBLY = re.compile(
     r"^images/(contact_map|link_map|kinematic_diagram|kinematic_axes|kinematic_ranges)\.png$"
 )
@@ -184,6 +187,27 @@ def _cuts_caption(part: Part) -> Caption:
     )
     return Caption(
         "cross-section sheet", text, [part.id], f"{part_file_hint(part.id)}, Cross-sections"
+    )
+
+
+def _details_caption(part: Part) -> Caption:
+    from stepscribe.render.detail_view import MAX_PANELS, SMALL_MM, detail_panels
+
+    panels, more = detail_panels(part)
+    text = (
+        f"Part {part.id}: one zoomed panel for each cut-out whose narrow side is under {SMALL_MM:g} mm "
+        f"({len(panels)} drawn, smallest first). Each panel looks straight at the face the cut-out is cut "
+        "into; its frame is six times the cut-out's width (at least 2 mm). The title gives the cut-out's ID, "
+        "role and the way it faces (part axes); under it are its width, length and depth in mm. The bar "
+        "at the bottom of each panel is a scale in mm."
+    )
+    if more:
+        text += f" {more} more small cut-outs are not drawn (at most {MAX_PANELS} panels); they are in the Cut-outs table."
+    return Caption(
+        "detail sheet",
+        text,
+        [part.id, *(p.id for p in panels)],
+        f"{part_file_hint(part.id)}, Cut-outs",
     )
 
 
@@ -353,6 +377,8 @@ def caption_for(rel: str, report: Report) -> Caption | None:
         return _section_caption(part)
     if m.group(2) == "cuts":
         return _cuts_caption(part)
+    if m.group(2) == "details":
+        return _details_caption(part)
     return _walls_caption(part)
 
 
