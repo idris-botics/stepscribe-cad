@@ -262,6 +262,20 @@ def dimension_block() -> Shape:
     return block
 
 
+def section_block() -> Shape:
+    """A 40 x 30 x 20 block (centred on the origin: z from -10 to 10) whose section changes at known heights.
+
+    - a 2 mm step: above z = -5 the +X side is cut back from x = 20 to x = 18,
+    - a 1 mm tall groove (z from 0 to 1), 2 mm deep, along the whole +Y side wall,
+    - a V notch (a 45 degree edge) along the -Y top edge, 1.41 mm deep (it starts at z = 8.59).
+    """
+    block = Box(40, 30, 20)
+    block -= Pos(19, 0, 2.5) * Box(2, 30.0001, 15.0001)
+    block -= Pos(0, 14, 0.5) * Box(40.0001, 2.0001, 1)
+    block -= Pos(0, -15, 10) * Rot(45, 0, 0) * Box(40.0001, 2, 2)
+    return block
+
+
 def tiny_on_base() -> Shape:
     """A 60 x 40 x 17 base with a 6 x 5 x 1.5 block (0.1 % of the volume) and a 16 x 16 x 3 block (1.9 %)."""
     return Compound(
@@ -300,6 +314,7 @@ FIXTURES: dict[str, Callable[[], Shape]] = {
     "feature_notes_plate": feature_notes_plate,
     "feature_notes_step": feature_notes_step,
     "dimension_block": dimension_block,
+    "section_block": section_block,
     "tiny_on_base": tiny_on_base,
 }
 

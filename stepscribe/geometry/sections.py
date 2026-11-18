@@ -5,14 +5,16 @@
 from __future__ import annotations
 
 import numpy as np
+from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCP.BRepGProp import BRepGProp
+from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.gp import gp_Ax3, gp_Dir, gp_Pln
 from OCP.GProp import GProp_GProps
 from OCP.TopoDS import TopoDS_Shape
 
-from stepscribe.geometry.occ_utils import Vec, to_pnt
+from stepscribe.geometry.occ_utils import Vec, as_edge, edges_of, to_np, to_pnt
 
 
 def section_shape(
@@ -40,3 +42,16 @@ def section_area(shape: TopoDS_Shape, origin: Vec, normal: Vec, extent: float) -
     props = GProp_GProps()
     BRepGProp.SurfaceProperties_s(sec, props)
     return float(props.Mass())
+
+
+def section_polylines(shape: TopoDS_Shape, deflection: float = 0.05) -> list[np.ndarray]:
+    """The edges of a section as polylines (arrays of 3D points, mm)."""
+    out = []
+    for e in edges_of(shape):
+        curve = BRepAdaptor_Curve(as_edge(e))
+        sampler = GCPnts_QuasiUniformDeflection(curve, deflection)
+        if sampler.IsDone() and sampler.NbPoints() >= 2:
+            out.append(
+                np.array([to_np(sampler.Value(i)) for i in range(1, sampler.NbPoints() + 1)])
+            )
+    return out

@@ -47,6 +47,10 @@ Every label drawn on an extra image is an ID (`PRT`, `H`, `P`, `W`, ...) or a nu
 
 `images/parts/PRT001_features.png`, per part with features: an isometric view with a marker at every hole (red ring), cut-out, slot and pocket (blue), boss (orange), fillet (green) and chamfer (purple), each named by its ID, with a colour key. The first 12 fillets and chamfers are marked; a feature on a face turned away from the view is left out and named in the "Not drawn" notes of the index.
 
+## Cut sheet and Cross-sections table (`full`, `--include sections`)
+
+The Cross-sections table in each part file and `images/parts/PRT001_cuts.png` show the part cut at the heights where its shape changes, along X, Y and Z (part axes). A cross-section can only change where a face begins or ends along the axis, so the heights are the ends of the faces, rounded to 0.01 mm; the part is cut once inside each stretch between two of them and stretches that give the same cut (area and outline within 0.5 percent, same islands and holes) are one row. At most 24 rows per axis are listed (the ones with the largest change in area; the text says how many were left out), and at most 150 cuts are made along one axis. The sheet is a grid of the six cuts with the largest change, drawn flat as outlines, each titled with its axis and height and the size, area, islands and holes. It costs a few seconds for a part with many faces (about 14 s for a cover with 264 faces), so `basic` and `standard` do not make it.
+
 ## Section view (`full`)
 
 `images/parts/PRT001_section.png`, per part with a hole, cut-out or pocket: the part cut by a plane that runs along the axis of its widest hole (square to the world axis that axis lies furthest from), or across the longest extent when there is no hole. The material on the + side of the plane is removed and the cut face (red) is seen from that side, so wall thickness and the inside show. The plane is named in the title and the caption (`x = 12.00 mm`, part frame). If the cut fails the image is skipped and the index says so.
@@ -81,7 +85,7 @@ pictures are on). It replaces `--images`; `--image-max-side` still applies.
 | `dimensions` | the three-view drawing of each part, and the Dimensions section of each part file |
 | `holes` | the hole map |
 | `features` | the feature highlights |
-| `sections` | a section view |
+| `sections` | a section view, the cut sheet, and the Cross-sections table of each part file |
 | `thickness` | the wall-thickness map |
 | `weak` | the weak-spot overlay |
 | `assembly` | contacts, links, kinematic diagram and joint ranges (where the model has them) |

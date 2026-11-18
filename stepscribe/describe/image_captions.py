@@ -25,12 +25,13 @@ KINDS = {
     "features": "feature highlight",
     "section": "section view",
     "walls": "wall thickness heat map",
+    "cuts": "cross-section sheet",
     "contacts": "contact map",
     "links": "link colour map",
     "kinematic": "kinematic diagram",
     "ranges": "joint range image",
 }
-_NAME = re.compile(r"^images/parts/(PRT\d+)_(holes|views|weak|features|section|walls)\.png$")
+_NAME = re.compile(r"^images/parts/(PRT\d+)_(holes|views|weak|features|section|walls|cuts)\.png$")
 _ASSEMBLY = re.compile(
     r"^images/(contact_map|link_map|kinematic_diagram|kinematic_axes|kinematic_ranges)\.png$"
 )
@@ -172,6 +173,18 @@ def _section_caption(part: Part) -> Caption:
         "It shows the wall thickness and the inside along that plane."
     )
     return Caption("section view", text, [part.id], f"{part_file_hint(part.id)}, header and Holes")
+
+
+def _cuts_caption(part: Part) -> Caption:
+    text = (
+        f"Part {part.id} cut by planes at the heights where its outline changes, one panel per cut, "
+        "drawn flat as black outlines. Each panel is titled with its axis and height (part frame) and "
+        "gives the size of the outline, its area and the number of islands and holes. The panels "
+        "with the largest change are shown; every cut is in the Cross-sections table of the part file."
+    )
+    return Caption(
+        "cross-section sheet", text, [part.id], f"{part_file_hint(part.id)}, Cross-sections"
+    )
 
 
 def _walls_caption(part: Part) -> Caption:
@@ -338,6 +351,8 @@ def caption_for(rel: str, report: Report) -> Caption | None:
         return _features_caption(part)
     if m.group(2) == "section":
         return _section_caption(part)
+    if m.group(2) == "cuts":
+        return _cuts_caption(part)
     return _walls_caption(part)
 
 
