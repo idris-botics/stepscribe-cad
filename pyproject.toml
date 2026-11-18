@@ -51,16 +51,35 @@ packages = ["stepscribe"]
 "schema/report.schema.json" = "stepscribe/schema/report.schema.json"
 
 [tool.hatch.build.targets.sdist]
+# An allow-list: private notes are hidden from git through .git/info/exclude, which hatchling does not
+# read, so a build on a developer machine would otherwise pick them up. Keep in step with
+# SDIST_TOP_LEVEL in scripts/check_release.py (a test and the release check enforce it).
+include = [
+    "/.claude-plugin",
+    "/.gitattributes",
+    "/.github",
+    "/.gitignore",
+    "/CHANGELOG.md",
+    "/CLA.md",
+    "/COMMERCIAL.md",
+    "/CONTRIBUTING.md",
+    "/LICENSE",
+    "/README.md",
+    "/TRADEMARKS.md",
+    "/docs",
+    "/examples",
+    "/plugins",
+    "/pyproject.toml",
+    "/schema",
+    "/scripts",
+    "/skills",
+    "/stepscribe",
+    "/tests",
+]
 exclude = [
     "/docs/media",
     "/tests/golden/*.png",
     "/tests/fixtures/step",
-    "/brag-output*",
-    "/dist",
-    "/out",
-    "/robot_steps",
-    "/hardening",
-    "/.claude",
 ]
 
 [tool.ruff]
