@@ -202,6 +202,21 @@ def multi_solid() -> Shape:
     return Compound([Box(10, 10, 10), Pos(30, 0, 0) * Box(5, 5, 5)])
 
 
+def open_edge_hole() -> Shape:
+    """A bore whose centre is 1 mm inside the side (radius 3): it breaks through the edge."""
+    return Box(40, 40, 6) - Pos(19, 0, 0) * Cylinder(3, 10)
+
+
+def near_edge_hole() -> Shape:
+    """The same bore 2 mm from the side: closed, edge distance 2.0."""
+    return Box(40, 40, 6) - Pos(15, 0, 0) * Cylinder(3, 10)
+
+
+def cross_drilled_block() -> Shape:
+    """Two bores that meet inside a block: every wall stays closed round each of them."""
+    return Box(30, 30, 30) - Cylinder(3, 40) - Rot(0, 90, 0) * Cylinder(2, 40)
+
+
 FIXTURES: dict[str, Callable[[], Shape]] = {
     "cube_10": cube_10,
     "plate_4xM3": plate_4xm3,
@@ -226,6 +241,9 @@ FIXTURES: dict[str, Callable[[], Shape]] = {
     "nut_m3": nut_m3,
     "screw_m3x10": screw_m3x10,
     "multi_solid": multi_solid,
+    "open_edge_hole": open_edge_hole,
+    "near_edge_hole": near_edge_hole,
+    "cross_drilled_block": cross_drilled_block,
 }
 
 
