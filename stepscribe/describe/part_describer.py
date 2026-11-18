@@ -287,9 +287,20 @@ def level2_context(
     recon: list[str] | None = None,
     report: Report | None = None,
     dims: list[str] | None = None,
+    notes: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """All the data the part template renders."""
+    """All the data the part template renders.
+
+    *notes* are the designer's notes by feature ID; each is printed beside its feature."""
+    from stepscribe.understanding.intent import note_suffix, with_note
+
     sc = part.shape_class
+    hole_rows = [hole_row(h) for h in part.holes]
+    for row in hole_rows:
+        row["standard"] = with_note(row["standard"], row["id"], notes).strip()
+    cutout_rows = [cutout_row(c, part) for c in part.cutouts]
+    for row in cutout_rows:
+        row["note"] = with_note(row["note"], row["id"], notes).strip() if notes else row["note"]
     return {
         "part": part,
         "size": size_text(part),
@@ -297,11 +308,11 @@ def level2_context(
         "shape_label": shape_label(sc),
         "shape_inference": inference(shape_label(sc), sc.confidence, sc.evidence),
         "thickness": fmt(sc.thickness_mm) if sc.thickness_mm else None,
-        "holes": [hole_row(h) for h in part.holes],
+        "holes": hole_rows,
         "patterns": [
             f"{p.description} ({p.id}; holes {', '.join(p.hole_ids)})" for p in part.hole_patterns
         ],
-        "cutouts": [cutout_row(c, part) for c in part.cutouts],
+        "cutouts": cutout_rows,
         "cutout_patterns": [
             f"{p.description} ({p.id}; cut-outs {', '.join(p.cutout_ids)})"
             for p in part.cutout_patterns
@@ -310,12 +321,14 @@ def level2_context(
             f"{s.id}: width {fmt(s.width_mm)}, length {fmt(s.length_mm)}, "
             + ("through" if s.is_through else f"depth {fmt(s.depth_mm or 0.0)}")
             + f" at ({fmt(s.center.x)}, {fmt(s.center.y)}, {fmt(s.center.z)})"
+            + note_suffix(s.id, notes)
             for s in part.slots
             if not s.cutout_id
         ],
         "pockets": [
             f"{p.id}: {fmt(p.outline_size[0])} × {fmt(p.outline_size[1])}, depth {fmt(p.depth_mm)}"
             + (f", corner radius R{fmt(p.corner_radius_mm)}" if p.corner_radius_mm else "")
+            + note_suffix(p.id, notes)
             for p in part.pockets
             if not p.cutout_id
         ],
@@ -324,6 +337,7 @@ def level2_context(
         "bosses": [
             f"{b.id}: Ø{fmt(b.diameter_mm)} × {fmt(b.height_mm)} high"
             + (f", carries hole {b.has_hole_id}" if b.has_hole_id else "")
+            + note_suffix(b.id, notes)
             for b in part.bosses
         ],
         "tags": [inference(t.label, t.confidence, t.evidence) for t in part.semantic_tags],

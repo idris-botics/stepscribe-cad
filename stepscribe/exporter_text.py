@@ -285,8 +285,13 @@ def compose_full(
         assembly = "## Assembly\n\nThis file contains a single part, so there are no assembly relationships."
     ctx_md = ""
     if build.ctx or build.qa:
+        from stepscribe.understanding.intent import intent_lines, parse_intent
+
         ctx_md = retitle(
-            env.get_template("04_design_context.md.j2").render(ctx=build.ctx, qa=build.qa), 3
+            env.get_template("04_design_context.md.j2").render(
+                ctx=build.ctx, qa=build.qa, intent=intent_lines(parse_intent(build.ctx), report)
+            ),
+            3,
         )
     answers = u["answers"] if u["answers"] != NOT_ANALYSED else ""
     context_block = "\n\n".join(x for x in (ctx_md, retitle(answers, 3) if answers else "") if x)
