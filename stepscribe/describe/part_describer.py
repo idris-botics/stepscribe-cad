@@ -286,6 +286,7 @@ def level2_context(
     relations: list[str] | None = None,
     recon: list[str] | None = None,
     report: Report | None = None,
+    dims: list[str] | None = None,
 ) -> dict[str, Any]:
     """All the data the part template renders."""
     sc = part.shape_class
@@ -331,6 +332,7 @@ def level2_context(
         else None,
         "relations": relations or [],
         "recon": recon or [],
+        "dims": dims or [],
         "images": [caption_line(i, report) for i in part.images] if report else part.images,
         "step": step_lines(part),
         "warnings": part.warnings,
