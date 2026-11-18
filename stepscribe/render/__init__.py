@@ -435,7 +435,9 @@ def render_pack_images(
         if kin is not None and kin.joints:
             guarded(tracker, failures, ["images/kinematics_iso.png"], kinematics_image)
     render_part_images(analysis, folder, up, front, tracker, failures)
-    if image_set in ("standard", "full"):  # the basic set stops here: exactly the images of old
+    from stepscribe.render.extra_images import is_extra_set
+
+    if is_extra_set(image_set):  # the basic set stops here: exactly the images of old
         from stepscribe.render.extra_images import render_extra_images
 
         extra = render_extra_images(

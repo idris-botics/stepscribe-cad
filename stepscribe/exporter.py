@@ -123,6 +123,8 @@ def load_result(folder: str | Path) -> ExportResult | None:
 
 
 def _params(params: dict[str, Any]) -> dict[str, Any]:
+    from stepscribe.render.extra_images import is_extra_set
+
     keys = (
         "small_budget_tokens",
         "compact_budget_tokens",
@@ -146,7 +148,7 @@ def _params(params: dict[str, Any]) -> dict[str, Any]:
         out["meshes"] = int(params.get("mesh_max_triangles", DEFAULT_MAX_TRIANGLES))
         if params.get("mesh_visual_max_triangles") is not None:
             out["mesh_visual"] = int(params["mesh_visual_max_triangles"])
-    if params.get("image_set") in ("standard", "full"):  # same: only when not the default set
+    if is_extra_set(str(params.get("image_set") or "")):  # same: only when not the default set
         out["image_set"] = params["image_set"]
         out["image_max_side"] = int(params.get("image_max_side", 1200))
     return out

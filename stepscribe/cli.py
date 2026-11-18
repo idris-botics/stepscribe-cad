@@ -203,9 +203,22 @@ def _summary(results: list[dict[str, Any]]) -> None:
             console.print(f"[red]{Path(r['file']).name}:[/red] {e}")
 
 
-def _image_params(images: str, max_side: int, no_images: bool) -> tuple[bool, dict[str, Any]]:
-    """(render images at all, the export() parameters for --images); basic adds nothing."""
-    from stepscribe.render.extra_images import IMAGE_SETS
+def _image_params(
+    images: str, max_side: int, no_images: bool, include: str | None = None
+) -> tuple[bool, dict[str, Any]]:
+    """(render images at all, the export() parameters for --images or --include); basic adds nothing."""
+    from stepscribe.render.extra_images import IMAGE_SETS, custom_set, parse_groups
+
+    if include is not None:
+        try:
+            groups = parse_groups(include)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--include") from None
+        if not groups:  # "none": no pictures
+            return False, {}
+        return not no_images, (
+            {"image_set": custom_set(groups), "image_max_side": max_side} if not no_images else {}
+        )
 
     if images not in IMAGE_SETS:
         raise typer.BadParameter(f"must be one of {', '.join(IMAGE_SETS)}", param_hint="--images")
@@ -264,6 +277,13 @@ def pack(
             help="Image set: none, basic (the default: today's views), standard (adds a hole map, a three-view drawing and a weak-spot overlay per part) or full.",
         ),
     ] = "basic",
+    include: Annotated[
+        str | None,
+        typer.Option(
+            "--include",
+            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
+        ),
+    ] = None,
     image_max_side: Annotated[
         int,
         typer.Option(
@@ -373,7 +393,7 @@ def pack(
             pivot_min_length_ratio=pivot_min_length_ratio,
         )
         _declare_process(opts, process)
-        images_on, image_export = _image_params(images, image_max_side, no_images)
+        images_on, image_export = _image_params(images, image_max_side, no_images, include)
         tpl = {
             "out_dir": str(out),
             "mode": "pack",
@@ -446,6 +466,13 @@ def export(
             help="Image set: none, basic (the default: today's views), standard (adds a hole map, a three-view drawing and a weak-spot overlay per part) or full.",
         ),
     ] = "basic",
+    include: Annotated[
+        str | None,
+        typer.Option(
+            "--include",
+            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
+        ),
+    ] = None,
     image_max_side: Annotated[
         int,
         typer.Option(
@@ -552,7 +579,7 @@ def export(
         pivot_min_length_ratio=pivot_min_length_ratio,
     )
     _declare_process(opts, process)
-    images_on, image_export = _image_params(images, image_max_side, no_images)
+    images_on, image_export = _image_params(images, image_max_side, no_images, include)
     tpl = {
         "out_dir": str(out),
         "mode": "export",

@@ -275,9 +275,14 @@ def write_pack_build(
         tracker.stage("write", "writing the pack files")
     from stepscribe.describe.dimensions import dimension_lines
     from stepscribe.describe.reconstruct import reconstruction
+    from stepscribe.render.extra_images import is_extra_set, wants_dimensions
 
     recon = {ap.part.id: reconstruction(ap.part, ap.geom) for ap in analysis.parts}
-    dims = {ap.part.id: dimension_lines(ap.part, ap.geom) for ap in analysis.parts}
+    dims = (
+        {ap.part.id: dimension_lines(ap.part, ap.geom) for ap in analysis.parts}
+        if wants_dimensions(image_set)
+        else {}
+    )
     sections = build_sections(report, root_name, env, up, front, images_written, recon, dims)
 
     def put(rel: str, text: str) -> None:
@@ -289,7 +294,7 @@ def write_pack_build(
             up=up,
             front=front,
             has_images=bool(images_written),
-            image_set=image_set if images and image_set in ("standard", "full") else None,
+            image_set=image_set if images and is_extra_set(image_set) else None,
             sources=report.sources,
             frame_hedge=frame_hedge(report.warnings),
             file_notes=[w for w in report.warnings if any(m in w for m in FILE_NOTE_MARKERS)],
