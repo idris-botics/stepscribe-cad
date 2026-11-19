@@ -67,6 +67,50 @@ def test_measure_distance_between_instances(tmp_path: Path) -> None:
         tools.measure_distance(str(path), "A", "Z")
 
 
+def _plate_and_block(tmp_path: Path) -> Path:
+    return write_assembly(
+        tmp_path / "pb.step",
+        {"Plate": Box(20, 20, 5), "Block": Box(5, 5, 5)},
+        Node(
+            "PB",
+            children=[
+                Node("Plate", "Plate", Location()),
+                Node("Block", "Block", Location((30, 0, 0))),
+            ],
+        ),
+    )
+
+
+def test_measure_distance_refuses_the_same_instance(tmp_path: Path) -> None:
+    path = str(_plate_and_block(tmp_path))
+    with pytest.raises(ValueError, match="the same instance"):
+        tools.measure_distance(path, "Plate", "Plate")
+    assert "mm" in tools.measure_distance(path, "Plate", "Block")  # two different ones still work
+
+
+def test_measure_distance_asks_for_analysis_first_on_a_big_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = str(_plate_and_block(tmp_path))
+    monkeypatch.setattr(tools, "INLINE_ANALYSIS_MAX_S", 0.0)  # every file counts as big
+    asked = tools.measure_distance(path, "Plate", "Block")
+    assert "has not been analysed yet. Call start_analysis" in asked
+    assert asked == tools.get_overview(path)  # the same text as every other tool gives
+    monkeypatch.setattr(tools, "INLINE_ANALYSIS_MAX_S", 1e9)
+    assert "mm" in tools.measure_distance(
+        path, "Plate", "Block"
+    )  # a small file is still analysed inline
+
+
+def test_an_analysed_file_is_measured_even_when_it_would_count_as_big(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = str(_plate_and_block(tmp_path))
+    tools.get_analysis(path)  # analysed (in memory)
+    monkeypatch.setattr(tools, "INLINE_ANALYSIS_MAX_S", 0.0)
+    assert "Minimum distance" in tools.measure_distance(path, "Plate", "Block")
+
+
 def test_find_parts_by_tag_and_class(step_files) -> None:  # type: ignore[no-untyped-def]
     analysed(step_files["nema17_plate"], step_files["tube"])
     assert "PRT001" in tools.find_parts(str(step_files["nema17_plate"]), "motor mount")
