@@ -640,6 +640,39 @@ def analyze(
         raise typer.Exit(1)
 
 
+@app.command()
+def diff(
+    old: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, help="The earlier STEP file.")
+    ],
+    new: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="The later STEP file.")],
+    material: Annotated[
+        str | None, typer.Option(help="Material keyword (lets the total mass be compared).")
+    ] = None,
+    density: Annotated[float | None, typer.Option(help="Density in g/cm3.")] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Also write the text to this file.")
+    ] = None,
+) -> None:
+    """Say what changed between two versions of a design: parts, holes, positions, quantities, joints, weak spots, mass."""
+    from stepscribe.api import analyze_full
+    from stepscribe.compare.describe import describe_text
+
+    opts = _options(material, density, "+Z", "-Y", False, config.FLOAT_PRECISION, True, False)
+    reports = []
+    for path in (old, new):
+        with console.status(f"analysing {path.name}..."):
+            report = analyze_full(path, opts).report
+        if report.errors or not report.parts:
+            console.print(f"[red]{path.name} could not be read as a STEP file.[/red]")
+            raise typer.Exit(2)
+        reports.append(report)
+    text = describe_text(reports[0], reports[1])
+    typer.echo(text)
+    if out is not None:
+        out.write_text(text + "\n", encoding="utf-8", newline="\n")
+
+
 @app.command("init-context")
 def init_context(
     path: Annotated[Path, typer.Argument()] = Path("design_context.yaml"),
