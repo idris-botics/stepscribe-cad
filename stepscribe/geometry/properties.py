@@ -72,8 +72,14 @@ def mass_properties(
     density: float | None = None,
     material: str | None = None,
     source: Literal["user", "step_file"] = "user",
+    *,
+    allow_name_guess: bool = True,
 ) -> MassProperties:
-    """Volume, area, centroid; mass/inertia only if a density is known."""
+    """Volume, area, centroid; mass/inertia only if a density is known.
+
+    With no density, the part name is read for a material word, unless *allow_name_guess* is False (the
+    designer named a material, so a guess from the name must not stand in for it).
+    """
     vol = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, vol)
     area = GProp_GProps()
@@ -82,7 +88,7 @@ def mass_properties(
     origin: Literal["user", "step_file", "name_guess", "none"] = (
         source if density is not None else "none"
     )
-    if density is None:
+    if density is None and allow_name_guess:
         guess = guess_density(name)
         if guess:
             density, material, origin = guess[0], guess[1], "name_guess"
