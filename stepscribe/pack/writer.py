@@ -197,8 +197,9 @@ def write_pack(
     mesh_visual_max_triangles: int | None = None,
     image_set: str = "basic",
     image_max_side: int = 1200,
+    folder: Path | None = None,
 ) -> Path:
-    """Write the whole pack folder and return its path."""
+    """Write the whole pack folder (to *folder*, or ``<out_dir>/<name>_context_pack``) and return its path."""
     return write_pack_build(
         analysis,
         out_dir,
@@ -206,6 +207,7 @@ def write_pack(
         context_file,
         images,
         tracker,
+        folder=folder,
         meshes=meshes,
         mesh_max_triangles=mesh_max_triangles,
         mesh_visual_max_triangles=mesh_visual_max_triangles,

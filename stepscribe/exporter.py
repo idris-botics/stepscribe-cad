@@ -102,12 +102,13 @@ def cached_export(
     out_dir: str | Path,
     options: AnalyzeOptions | None = None,
     context_file: str | Path | None = None,
+    out_name: str | None = None,
     **params: Any,
 ) -> ExportResult | None:
     """The finished export for these inputs if one is on disk, else None (no geometry work)."""
     p = Path(path)
     opts = _with_context(options or AnalyzeOptions(), context_file)
-    folder = Path(out_dir) / f"{_safe(p.stem)}_stepscribe"
+    folder = Path(out_dir) / f"{_safe(out_name or p.stem)}_stepscribe"
     stamp = _read_stamp(folder)
     if not stamp or stamp.get("key") != export_key(p, opts, context_file, _params(params)):
         return None
@@ -181,8 +182,12 @@ def export(
     mesh_visual_max_triangles: int | None = None,
     image_set: str = "basic",
     image_max_side: int = 1200,
+    out_name: str | None = None,
 ) -> ExportResult:
-    """Analyse *path* (unless the export is already on disk) and write the export folder."""
+    """Analyse *path* (unless the export is already on disk) and write the export folder.
+
+    *out_name* replaces the file name in the folder and file names (for inputs that share a name).
+    """
     p = Path(path)
     params = _params(
         {
@@ -202,7 +207,7 @@ def export(
     )
     opts = _with_context(options or AnalyzeOptions(), context_file)
     root = Path(out_dir)
-    name = _safe(p.stem)
+    name = _safe(out_name or p.stem)
     folder = root / f"{name}_stepscribe"
     key = export_key(p, opts, context_file, params)
     stamp = _read_stamp(folder)

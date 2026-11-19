@@ -214,3 +214,22 @@ def test_markdown_helpers() -> None:
     assert "## Holes (2)" in uniquify_headings(md)
     assert slug("Part roles & process (2)") == "part-roles--process-2"
     assert "- [Holes](#holes)" in table_of_contents(md)
+
+
+def test_two_inputs_with_one_stem_get_two_exports(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    folder = tmp_path / "in"
+    folder.mkdir()
+    (folder / "a.step").write_bytes(step_files["cube_10"].read_bytes())
+    (folder / "a.stp").write_bytes(step_files["plate_4xM3"].read_bytes())
+    out = tmp_path / "out"
+    r = CliRunner().invoke(app, ["export", str(folder), "-o", str(out), "--no-images"])
+    assert r.exit_code == 0, r.output
+    assert sorted(p.name for p in out.glob("*_stepscribe")) == ["a_stepscribe", "a_stp_stepscribe"]
+    report = json.loads(
+        (out / "a_stp_stepscribe" / "pack" / "data" / "report.json").read_text(encoding="utf-8")
+    )
+    assert len(report["parts"][0]["holes"]) == 4  # the plate, not the cube
