@@ -365,3 +365,45 @@ def test_the_schema_keeps_the_new_fields_optional(plain) -> None:  # type: ignor
     again = Report.model_validate(data)
     assert again.parts[0].mass.designer_mass.given_g == 12.5  # type: ignore[union-attr]
     assert json.loads(report_to_json(again))["parts"][0]["mass"]["designer_mass"]["used"] is True
+
+
+# ------------------------------------------------------------------------------ T013: a named material is never guessed over
+def _frame(tmp_path: Path) -> Path:
+    from assembly_fixtures import Node, write_assembly
+    from build123d import Box, Location
+
+    return write_assembly(
+        tmp_path / "frame.step",
+        {"frame_steel": Box(20, 20, 10)},
+        Node("Frame", children=[Node("F", "frame_steel", Location())]),
+    )
+
+
+def test_an_unknown_material_is_not_replaced_by_the_name(tmp_path: Path) -> None:
+    opts = AnalyzeOptions(material="titanium", no_timestamp=True, understanding=False)
+    part = analyze_full(_frame(tmp_path), opts).report.parts[0]
+    assert part.name == "frame_steel"
+    assert part.mass.mass_g is None and part.mass.material_source == "none"
+    assert "material 'titanium' is not a known keyword; mass left unknown" in part.warnings
+
+
+def test_no_material_still_guesses_from_the_name(tmp_path: Path) -> None:
+    opts = AnalyzeOptions(no_timestamp=True, understanding=False)
+    part = analyze_full(_frame(tmp_path), opts).report.parts[0]
+    assert part.mass.material_source == "name_guess" and part.mass.mass_g is not None
+
+
+def test_an_unknown_part_material_is_not_replaced_by_the_name(tmp_path: Path) -> None:
+    opts = AnalyzeOptions(no_timestamp=True, understanding=False)
+    opts.extra["part_materials"] = {"frame_steel": "unobtainium"}
+    part = analyze_full(_frame(tmp_path), opts).report.parts[0]
+    assert part.mass.mass_g is None and part.mass.material_source == "none"
+    assert "material 'unobtainium' is not a known keyword; mass left unknown" in part.warnings
+
+
+def test_a_known_material_still_wins_over_the_name(tmp_path: Path) -> None:
+    opts = AnalyzeOptions(material="alu", no_timestamp=True, understanding=False)
+    part = analyze_full(_frame(tmp_path), opts).report.parts[0]
+    assert part.mass.material_source == "user" and part.mass.density_g_cm3 == pytest.approx(
+        2.70, abs=0.05
+    )
