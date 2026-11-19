@@ -802,6 +802,21 @@ class Contact(_M):
         return "edge_or_point" if value in ("point", "line") else value
 
 
+class Mate(_M):
+    """A feature of one part that meets a feature of another, and the gap between them (see assembly/mating.py)."""
+
+    id: str  # "MT001"
+    kind: Literal["groove_rib", "pin_hole"]
+    instance_a: str  # the instance that holds the groove or the bore
+    instance_b: str  # the instance with the rib, tab, block or pin
+    feature_a: str  # a cut-out or hole ID of A
+    feature_b: str  # what meets it in B: a boss ID or "faces F0012 and F0013"
+    clearance_mm: float  # width (groove and rib) or diameter (pin and hole) difference; negative = interference
+    gap_a_mm: float | None = None  # groove and rib: the gap on each of the two walls
+    gap_b_mm: float | None = None
+    fit: Literal["clearance", "transition", "interference"]  # by the number only
+
+
 class FastenerJoint(Inference):
     id: str
     instance_ids: list[str]
@@ -878,6 +893,14 @@ class AssemblyInfo(_M):
     spatial_facts: list[SpatialFact] = Field(default_factory=list)
     interferences: list[dict[str, Any]] = Field(default_factory=list)
     fastener_shopping_list: list[dict[str, Any]] = Field(default_factory=list)
+    mates: list[Mate] = Field(default_factory=list)  # absent from report.json when none were found
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_mates(self, handler: Any) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not data.get("mates"):
+            data.pop("mates", None)
+        return data
 
     @property
     def fasteners(self) -> list[FastenerJoint]:

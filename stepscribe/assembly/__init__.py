@@ -10,9 +10,10 @@ import numpy as np
 
 from stepscribe import timings
 from stepscribe.assembly.bom import build_bom
-from stepscribe.assembly.contacts import detect_contacts
+from stepscribe.assembly.contacts import detect_contacts, part_faces
 from stepscribe.assembly.interference import find_interferences
 from stepscribe.assembly.joints import detect_joints, shopping_list
+from stepscribe.assembly.mating import find_mates
 from stepscribe.assembly.relations import build_relations
 from stepscribe.assembly.spatial import spatial_facts
 from stepscribe.assembly.tree import (
@@ -65,8 +66,12 @@ def build_assembly(
     if len(instances) < 2:
         return None
     gbox = union_bounds(instances)
+    with timings.stage("assembly.contacts.part_faces"):
+        faces = {i.part_id: part_faces(i.ap.geom) for i in instances}
     with timings.stage("assembly.contacts"):
-        contacts = detect_contacts(instances, tracker)
+        contacts = detect_contacts(instances, tracker, faces)
+    with timings.stage("assembly.mates"):
+        mates = find_mates(instances, faces)
     with timings.stage("assembly.joints"):
         joints = detect_joints(instances, opts.pivot_min_diameter_mm, opts.pivot_min_length_ratio)
     # a pivot or a large bore pair is not a bolted joint
@@ -97,6 +102,7 @@ def build_assembly(
         spatial_facts=spatial_facts(instances, contacts, gbox, opts.up, opts.front),
         interferences=find_interferences(instances) if opts.check_interference else [],
         fastener_shopping_list=shopping_list(fasteners),
+        mates=mates,
     )
 
 
