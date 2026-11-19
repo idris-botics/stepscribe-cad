@@ -92,6 +92,33 @@ def diff_v3(out: Path = FIXTURE_DIR) -> Path:
     return _diff_version(out, "diff_v3", -20, (200, 0, 17.5))
 
 
+def _same_name(out: Path, name: str, sizes: list[tuple[float, float, float]]) -> Path:
+    """Several different parts that are all called Bracket, side by side."""
+    protos = {f"B{i}": Box(*size) for i, size in enumerate(sizes)}
+    root = Node(
+        "SameName",
+        children=[
+            Node(f"Bracket{i}", f"B{i}", Location((50.0 * i, 0, 0))) for i in range(len(sizes))
+        ],
+    )
+    return write_assembly(out / f"{name}.step", protos, root, {k: "Bracket" for k in protos})
+
+
+def same_name_v1(out: Path = FIXTURE_DIR) -> Path:
+    """Two different parts, both named Bracket: 10 cube and 20 cube."""
+    return _same_name(out, "same_name_v1", [(10, 10, 10), (20, 20, 20)])
+
+
+def same_name_v2(out: Path = FIXTURE_DIR) -> Path:
+    """As same_name_v1, the second Bracket 20 x 20 x 25."""
+    return _same_name(out, "same_name_v2", [(10, 10, 10), (20, 20, 25)])
+
+
+def same_name_v3(out: Path = FIXTURE_DIR) -> Path:
+    """As same_name_v1 with a third Bracket, a 30 cube."""
+    return _same_name(out, "same_name_v3", [(10, 10, 10), (20, 20, 20), (30, 30, 30)])
+
+
 def generate_pack_issue_fixtures(out: Path = FIXTURE_DIR) -> dict[str, Path]:
     return {
         fn.__name__: fn(out)
@@ -103,5 +130,8 @@ def generate_pack_issue_fixtures(out: Path = FIXTURE_DIR) -> dict[str, Path]:
             diff_v1,
             diff_v2,
             diff_v3,
+            same_name_v1,
+            same_name_v2,
+            same_name_v3,
         )
     }

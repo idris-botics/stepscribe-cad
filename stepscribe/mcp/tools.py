@@ -588,17 +588,17 @@ def _copy_export(result: Any, dest: Path) -> Path:
 def diff(path_a: str, path_b: str) -> str:
     """What changed between two versions of a design: parts by name, moved holes, moved or turned instances, touches, BOM, counts."""
     ra, rb = _need_report(path_a), _need_report(path_b)
-    pa = {p.name: p for p in ra.parts}
-    pb = {p.name: p for p in rb.parts}
+    pa = _by_name(ra.parts)
+    pb = _by_name(rb.parts)
     lines: list[str] = []
     for name in sorted(pb.keys() - pa.keys()):
-        lines.append(f"- Added part {name} ({shape_label(pb[name].shape_class)}).")
+        lines.extend(_added(p, len(pb[name])) for p in pb[name])
     for name in sorted(pa.keys() - pb.keys()):
-        lines.append(f"- Removed part {name}.")
+        lines.extend(_removed(p, len(pa[name])) for p in pa[name])
     for name in sorted(pa.keys() & pb.keys()):
-        lines.extend(_part_changes(pa[name], pb[name]))
-    qa = {b.name: b.quantity for b in ra.assembly.bom} if ra.assembly else {}
-    qb = {b.name: b.quantity for b in rb.assembly.bom} if rb.assembly else {}
+        lines.extend(_same_name_changes(pa[name], pb[name]))
+    qa = _bom_quantities(ra)
+    qb = _bom_quantities(rb)
     for name in sorted(qa.keys() & qb.keys()):
         if qa[name] != qb[name]:
             lines.append(f"- Quantity of {name} changed from {qa[name]} to {qb[name]}.")
@@ -608,6 +608,65 @@ def diff(path_a: str, path_b: str) -> str:
         lines.append(f"- Fastener joints changed from {ja} to {jb}.")
     lines.extend(_instance_changes(ra, rb))
     return "\n".join(lines) or "No differences found in parts, positions, quantities or joints."
+
+
+def _by_name(parts: list[Part]) -> dict[str, list[Part]]:
+    out: dict[str, list[Part]] = {}
+    for p in parts:
+        out.setdefault(p.name, []).append(p)
+    return out
+
+
+def _bom_quantities(r: Report) -> dict[str, int]:
+    """Quantity per part name; parts that share a name add up."""
+    out: dict[str, int] = {}
+    for b in r.assembly.bom if r.assembly else []:
+        out[b.name] = out.get(b.name, 0) + b.quantity
+    return out
+
+
+def _added(p: Part, n: int) -> str:
+    many = f", one of {n} named {p.name}" if n > 1 else ""
+    return f"- Added part {p.name} ({shape_label(p.shape_class)}{many})."
+
+
+def _removed(p: Part, n: int) -> str:
+    many = f" (one of {n} named {p.name})" if n > 1 else ""
+    return f"- Removed part {p.name}{many}."
+
+
+def _same_name_changes(la: list[Part], lb: list[Part]) -> list[str]:
+    """The changes of the parts that carry one name in both versions.
+
+    One part on each side: as always. Several: parts with equal ``content_hash`` are paired first (they did not
+    change), then the rest by nearest volume; a part left without a partner was added or removed.
+    """
+    if len(la) == 1 and len(lb) == 1:
+        return _part_changes(la[0], lb[0])
+    free_a, free_b = list(la), list(lb)
+    pairs: list[tuple[Part, Part]] = []
+    for a in list(free_a):
+        match = next((b for b in free_b if b.content_hash == a.content_hash), None)
+        if match is not None:
+            free_a.remove(a)
+            free_b.remove(match)
+            pairs.append((a, match))
+    near = sorted(
+        (abs(a.mass.volume_mm3 - b.mass.volume_mm3), a.id, b.id, a, b)
+        for a in free_a
+        for b in free_b
+    )
+    for _dv, _ia, _ib, a, b in near:
+        if a in free_a and b in free_b:
+            free_a.remove(a)
+            free_b.remove(b)
+            pairs.append((a, b))
+    out: list[str] = []
+    for a, b in sorted(pairs, key=lambda ab: ab[0].id):
+        out.extend(_part_changes(a, b, label=f"{a.name} ({a.id})"))
+    out.extend(_removed(a, len(la)) for a in free_a)
+    out.extend(_added(b, len(lb)) for b in free_b)
+    return out
 
 
 MAX_DIFF_LINES = 10  # of one kind, per part or per design; then "... and N more"
@@ -715,28 +774,29 @@ def _instance_changes(ra: Report, rb: Report) -> list[str]:
     return _capped(moved) + _capped(touches)
 
 
-def _part_changes(a: Part, b: Part) -> list[str]:
+def _part_changes(a: Part, b: Part, label: str | None = None) -> list[str]:
+    who = label or a.name
     out: list[str] = []
     if abs(a.mass.volume_mm3 - b.mass.volume_mm3) > 1e-3 * max(a.mass.volume_mm3, 1.0):
         out.append(
-            f"- {a.name}: volume {fmt(a.mass.volume_mm3, 1)} → {fmt(b.mass.volume_mm3, 1)} mm³."
+            f"- {who}: volume {fmt(a.mass.volume_mm3, 1)} → {fmt(b.mass.volume_mm3, 1)} mm³."
         )
     sa, sb = a.obb.size_sorted, b.obb.size_sorted
     if any(abs(x - y) > 0.01 for x, y in zip(sa, sb, strict=True)):
         out.append(
-            f"- {a.name}: size {' × '.join(fmt(v) for v in sa)} → {' × '.join(fmt(v) for v in sb)} mm."
+            f"- {who}: size {' × '.join(fmt(v) for v in sa)} → {' × '.join(fmt(v) for v in sb)} mm."
         )
     ha = sorted(round(h.diameter_mm, 2) for h in a.holes)
     hb = sorted(round(h.diameter_mm, 2) for h in b.holes)
     if ha != hb:
-        out.append(f"- {a.name}: holes {len(ha)} → {len(hb)} (diameters {ha} → {hb}).")
-    out.extend(_moved_holes(a, b))
+        out.append(f"- {who}: holes {len(ha)} → {len(hb)} (diameters {ha} → {hb}).")
+    out.extend(_moved_holes(a, b, who))
     if not out and a.content_hash != b.content_hash:
-        return [f"- {a.name}: geometry changed (content hash differs)."]
+        return [f"- {who}: geometry changed (content hash differs)."]
     return out
 
 
-def _moved_holes(a: Part, b: Part) -> list[str]:
+def _moved_holes(a: Part, b: Part, who: str) -> list[str]:
     """Holes of the same diameter that sit somewhere else: paired by diameter, then by nearest axis point.
 
     Only where both versions have the same number of holes of that diameter; otherwise the pairing would
@@ -768,7 +828,7 @@ def _moved_holes(a: Part, b: Part) -> list[str]:
             used_a.add(i)
             used_b.add(j)
             if dist > POSITION_TOL_MM:
-                lines.append(f"- {a.name}: hole dia {fmt(d)} moved {fmt(dist, 1)} mm.")
+                lines.append(f"- {who}: hole dia {fmt(d)} moved {fmt(dist, 1)} mm.")
     return _capped(lines)
 
 
