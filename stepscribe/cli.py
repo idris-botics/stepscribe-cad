@@ -1201,7 +1201,7 @@ def mcp(
         float, typer.Option(help="Size the result cache is trimmed to, in GB.")
     ] = cache_mod.DEFAULT_MAX_GB,
 ) -> None:
-    """Run the read-only MCP server over stdio (needs: pip install stepscribe-cad[mcp])."""
+    """Run the MCP server over stdio (the analysis tools only read your files; export_pack writes the export next to the STEP file). Needs: pip install "stepscribe-cad\\[mcp]"."""
     from stepscribe.mcp.server import main
     from stepscribe.runner import RUNNER
 

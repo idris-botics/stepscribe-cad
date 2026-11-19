@@ -297,3 +297,36 @@ def test_release_check_rejects_an_oversized_sdist(tmp_path: Path) -> None:
     with tarfile.open(big, "w:gz") as tf:
         tf.add(payload, arcname="stepscribe_cad-9.9.9/LICENSE")
     assert any("MB" in p and "limit" in p for p in problems_for(big))
+
+
+# ------------------------------------------------------------------------------ T019: help keeps the extras
+def test_help_keeps_the_extras() -> None:
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    out = CliRunner().invoke(app, ["mcp", "--help"])
+    assert out.exit_code == 0
+    assert "stepscribe-cad[mcp]" in " ".join(out.output.split())
+    assert "analysis tools only read your files" in " ".join(out.output.split())
+
+
+def test_every_bracketed_word_of_every_command_doc_reaches_the_help() -> None:
+    """Rich reads [word] as markup and drops it; a command that names an extra must still show it."""
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    runner = CliRunner()
+    checked = 0
+    for info in app.registered_commands:
+        doc = info.callback.__doc__ or ""  # type: ignore[union-attr]
+        words = re.findall(r"\[(\w+)\]", doc)
+        name = info.name or info.callback.__name__.replace("_", "-")  # type: ignore[union-attr]
+        res = runner.invoke(app, [name, "--help"])
+        assert res.exit_code == 0, (name, res.output)
+        flat = " ".join(res.output.split())
+        for word in words:
+            assert f"[{word}]" in flat, (name, word)
+            checked += 1
+    assert checked >= 1  # the mcp command at least

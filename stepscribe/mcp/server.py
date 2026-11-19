@@ -3,7 +3,7 @@
 # mypy: disable-error-code=no-any-return
 """MCP server (``stepscribe mcp``): follow-up questions about a STEP file from an AI assistant.
 
-Needs the optional extra: ``pip install stepscribe-cad[mcp]``. The analysis tools are read-only; submit_answer only changes the in-memory session.
+Needs the optional extra: ``pip install "stepscribe-cad[mcp]"``. The analysis tools only read your files; export_pack writes the export next to the STEP file; submit_answer only changes the in-memory session.
 """
 
 # No `from __future__ import annotations`: the SDK reads real annotations (Image is a local import).
