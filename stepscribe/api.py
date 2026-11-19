@@ -372,6 +372,10 @@ def analyze_full(
     tracker.stage("assembly", "building assembly relationships")
     with timings.stage("assembly"):
         report.assembly = build_assembly(analysis, opts, tracker)
+    if report.assembly is not None:
+        from stepscribe.assembly.duplicates import duplicate_placement_warnings
+
+        report.warnings.extend(duplicate_placement_warnings(report))
     if combined and report.assembly is not None:
         _mark_sources(report)
     if opts.understanding:

@@ -284,3 +284,61 @@ def test_joint_lines_follow_the_likely_convention_and_name_the_end(analyses) -> 
     assert (
         "2 parts, ending in a threaded or blind hole" in line and "Likely: M3 × 12 SHCS (" in line
     )
+
+
+# ------------------------------------------------------------------------------ T004
+def _twin_warnings(tmp_path: Path, second_at: tuple[float, float, float]) -> list[str]:
+    path = write_assembly(
+        tmp_path / "twin.step",
+        {"Cube": Box(20, 20, 10)},
+        Node(
+            "Twin",
+            children=[Node("A1", "Cube", Location()), Node("A2", "Cube", Location(second_at))],
+        ),
+    )
+    return [w for w in analyze(path).warnings if "instances of" in w]
+
+
+def test_a_part_inserted_twice_at_one_place_is_reported(tmp_path: Path) -> None:
+    found = _twin_warnings(tmp_path, (0, 0, 0))
+    assert len(found) == 1 and found[0].startswith("2 instances of")
+    assert "INS001" in found[0] and "INS002" in found[0]
+    assert "at the same place; if this is a duplicate, the mass is counted twice" in found[0]
+
+
+def test_two_instances_apart_are_not_reported(tmp_path: Path) -> None:
+    assert _twin_warnings(tmp_path, (50, 0, 0)) == []
+
+
+def test_a_turned_copy_at_the_same_position_is_not_a_duplicate(tmp_path: Path) -> None:
+    from build123d import Rot
+
+    path = write_assembly(
+        tmp_path / "turned.step",
+        {"Bar": Box(40, 10, 5)},
+        Node(
+            "Turned",
+            children=[Node("A1", "Bar", Location()), Node("A2", "Bar", Rot(0, 0, 90))],
+        ),
+    )
+    assert [w for w in analyze(path).warnings if "instances of" in w] == []
+
+
+def test_three_at_one_place_are_one_line_and_two_separate_pairs_are_two(tmp_path: Path) -> None:
+    path = write_assembly(
+        tmp_path / "many.step",
+        {"Cube": Box(10, 10, 10)},
+        Node(
+            "Many",
+            children=[
+                Node("A1", "Cube", Location()),
+                Node("A2", "Cube", Location()),
+                Node("A3", "Cube", Location()),
+                Node("B1", "Cube", Location((50, 0, 0))),
+                Node("B2", "Cube", Location((50, 0, 0))),
+            ],
+        ),
+    )
+    found = [w for w in analyze(path).warnings if "instances of" in w]
+    assert len(found) == 2
+    assert found[0].startswith("3 instances of") and found[1].startswith("2 instances of")
