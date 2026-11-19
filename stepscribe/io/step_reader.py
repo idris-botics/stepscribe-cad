@@ -183,6 +183,11 @@ def _instance_name(occurrence: str | None, product: str | None) -> str:
     return occurrence or product or "Part"
 
 
+def _path_part(name: str) -> str:
+    """A name as one level of an instance path: a ``/`` inside a name must not look like a level."""
+    return name.replace("/", "-")
+
+
 def _is_generic(name: str | None) -> bool:
     return (
         name is None
@@ -200,6 +205,8 @@ class _Walker:
         self.model = model
         self.counter = 0
         self.layers: dict[str, list[str]] = {}
+        self.used: dict[str, int] = {}  # how often each base path was taken: X, X:2, X:3
+        self.emitted: set[str] = set()  # every path given out, so no two instances share one
 
     def proto(self, label: TDF_Label) -> ProtoPart:
         key = _label_key(label)
@@ -243,7 +250,7 @@ class _Walker:
         st = XCAFDoc_ShapeTool
         if st.IsAssembly_s(label):
             self.model.is_assembly = True
-            name = _label_name(label) or "Assembly"
+            name = _path_part(_label_name(label) or "Assembly")
             here = f"{path}/{name}" if path else name
             comps = Sequence_TDF_Label()
             st.GetComponents_s(label, comps)
@@ -253,7 +260,7 @@ class _Walker:
             ref = TDF_Label()
             st.GetReferredShape_s(label, ref)
             new_loc = loc.Multiplied(st.GetLocation_s(label))
-            ref_name = _instance_name(_label_name(label), _label_name(ref))
+            ref_name = _path_part(_instance_name(_label_name(label), _label_name(ref)))
             if st.IsAssembly_s(ref):
                 self.model.is_assembly = True
                 here = f"{path}/{ref_name}" if path else ref_name
@@ -268,14 +275,20 @@ class _Walker:
                 self._add(proto, new_loc, inst_path, parent, sub)
         else:
             proto = self.proto(label)
-            inst_path = f"{path}/{proto.name}" if path else proto.name
+            leaf = _path_part(proto.name)
+            inst_path = f"{path}/{leaf}" if path else leaf
             self._add(proto, loc, inst_path, parent, sub)
 
     def _add(
         self, proto: ProtoPart, loc: TopLoc_Location, path: str, parent: str | None, sub: str | None
     ) -> None:
-        n = sum(1 for i in self.model.instances if i.path.rsplit(":", 1)[0] == path)
-        full = f"{path}:{n + 1}" if n else path
+        n = self.used.get(path, 0) + 1
+        full = path if n == 1 else f"{path}:{n}"
+        while full in self.emitted:  # a name that already ends in ":2" can take the number first
+            n += 1
+            full = f"{path}:{n}"
+        self.used[path] = n
+        self.emitted.add(full)
         self.model.instances.append(InstanceRec(proto.key, full, _matrix(loc), parent, sub))
 
 
