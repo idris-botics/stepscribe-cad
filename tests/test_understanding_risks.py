@@ -127,3 +127,54 @@ def test_plain_assemblies_have_no_false_alarms(analyses) -> None:  # type: ignor
             for w in u.weak_spots
             if w.category in ("floating_part", "single_fastener", "cantilever")
         ]
+
+
+# ------------------------------------------------------------------------------ T022: a centre bore has no edge to move away from
+def _single_part(tmp_path, shape, name: str):  # type: ignore[no-untyped-def]
+    from build123d import export_step
+
+    path = tmp_path / f"{name}.step"
+    export_step(shape, str(path))
+    return analyze_full(path, AnalyzeOptions(no_timestamp=True))
+
+
+def test_a_hub_bore_is_not_an_edge_distance_problem(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from build123d import Cylinder
+
+    a = _single_part(tmp_path, Cylinder(15, 10) - Cylinder(4, 12), "hub")
+    assert (
+        len(a.report.parts[0].holes) == 1
+    )  # the bore is found, and it is thin-walled for its size
+    assert _spots(a, "edge_distance") == []
+
+
+def test_an_off_centre_hole_in_a_disc_still_is(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from build123d import Cylinder, Pos
+
+    a = _single_part(tmp_path, Cylinder(15, 10) - Pos(12, 0, 0) * Cylinder(2, 12), "disc")
+    assert len(_spots(a, "edge_distance")) == 1
+
+
+def test_a_centre_bore_does_not_hide_an_off_centre_hole_of_the_same_size(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from build123d import Cylinder, Pos
+
+    shape = Cylinder(15, 10) - Cylinder(2, 12) - Pos(12, 0, 0) * Cylinder(2, 12)
+    a = _single_part(tmp_path, shape, "both")
+    (edge,) = _spots(a, "edge_distance")
+    holes = {h.id: h for h in a.report.parts[0].holes}
+    off_centre = next(h for h in holes.values() if abs(h.axis.origin.x) > 1)
+    assert (
+        off_centre.id in edge.refs and len(edge.refs) == 2
+    )  # the part and the off-centre hole only
+
+
+def test_wheels_and_pulleys_get_no_edge_distance_spot(analyses) -> None:  # type: ignore[no-untyped-def]
+    a = analyses("mini_mobile_manipulator")
+    cited = {
+        p.name
+        for w in a.report.understanding.weak_spots  # type: ignore[union-attr]
+        if w.category == "edge_distance"
+        for p in a.report.parts
+        if p.id in w.refs
+    }
+    assert not cited & {"Wheel", "PulleySmall"}, cited

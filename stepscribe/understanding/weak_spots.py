@@ -15,9 +15,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from stepscribe import config
 from stepscribe.describe.phrases import fmt
 from stepscribe.features.hole_standards import load_table
 from stepscribe.models.schema import (
+    Hole,
     KinematicModel,
     Part,
     StabilityInfo,
@@ -124,7 +126,55 @@ def _guideline_name(proc: str | None) -> str:
     return "the guideline" if proc else "the general rule of thumb (process not declared)"
 
 
-def edge_distance(part: Part, label: str) -> list[WeakSpot]:
+def _centre_bore_test(part: Part, geom) -> Callable[[Hole], bool]:  # type: ignore[no-untyped-def]
+    """A test for "this hole is the centre bore of a round part": it sits on the part's own axis.
+
+    Two geometric tests, either of which makes the hole a centre bore: it is coaxial with an axis of rotational
+    symmetry of 3-fold or more (a wheel, a pulley, a bushing, a gear blank), or it is coaxial with, and smaller
+    than, a full convex cylindrical face of the part (a hub). The shape class alone is not enough. A 2-fold axis
+    is not taken: a hole at the middle of a rectangular plate has a wall that can be moved.
+    """
+    from stepscribe.assembly.contacts import part_faces
+
+    axes: list[tuple[np.ndarray, np.ndarray, float]] = []  # (point, direction, outer radius or 0)
+    sym = part.understanding.symmetry if part.understanding is not None else None
+    for r in sym.rotational if sym is not None else []:
+        if int(r.get("fold", 0)) >= 3:
+            a = r["axis"]
+            axes.append(
+                (
+                    np.array([a["origin"]["x"], a["origin"]["y"], a["origin"]["z"]], dtype=float),
+                    np.array(
+                        [a["direction"]["x"], a["direction"]["y"], a["direction"]["z"]], dtype=float
+                    ),
+                    0.0,
+                )
+            )
+    if geom is not None:
+        axes += [
+            (np.asarray(c.origin), np.asarray(c.direction), c.radius)
+            for c in part_faces(geom).cylinders
+            if c.convex
+        ]
+    cos_tol = float(np.cos(np.radians(config.ANGULAR_TOL_DEG)))
+
+    def centred(h: Hole) -> bool:
+        ho = np.array([h.axis.origin.x, h.axis.origin.y, h.axis.origin.z])
+        hd = np.array([h.axis.direction.x, h.axis.direction.y, h.axis.direction.z])
+        hd = hd / max(float(np.linalg.norm(hd)), 1e-12)
+        for point, direction, radius in axes:
+            d = direction / max(float(np.linalg.norm(direction)), 1e-12)
+            if abs(float(np.dot(hd, d))) < cos_tol or (radius and radius <= h.diameter_mm / 2):
+                continue
+            off = ho - point
+            if float(np.linalg.norm(off - d * np.dot(off, d))) <= config.COAXIAL_TOL:
+                return True
+        return False
+
+    return centred
+
+
+def edge_distance(part: Part, label: str, geom=None) -> list[WeakSpot]:  # type: ignore[no-untyped-def]
     cfg = rules()["edge_distance"]
     if part.likely_purchased_hardware:
         return []  # a bought part (servo, bearing...) is not ours to redesign
@@ -138,6 +188,11 @@ def edge_distance(part: Part, label: str) -> list[WeakSpot]:
             continue  # the hole breaks through the edge: a slot or notch, not a wall left too thin
         if h.edge_distance_mm < factor * h.diameter_mm:
             groups.setdefault(round(h.diameter_mm, 2), []).append(h)
+    if groups:
+        centred = _centre_bore_test(part, geom)  # a hub bore has no "edge" to move away from
+        groups = {
+            d: kept for d, hs in groups.items() if (kept := [h for h in hs if not centred(h)])
+        }
     out = []
     for dia, holes in groups.items():
         # one row per part and hole size: the worst hole gives the numbers, the rest are listed
@@ -666,7 +721,7 @@ def find_weak_spots(
     for ap in analysis.parts:
         part = ap.part
         label = f"{part.id} ({part.name})"
-        spots += edge_distance(part, label)
+        spots += edge_distance(part, label, ap.geom)
         spots += cutout_web(part, label)
         spots += thin_wall(part, label)
         carrying = asm is None or part.id in on_path_parts
