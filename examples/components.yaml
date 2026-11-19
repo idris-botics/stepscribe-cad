@@ -1,0 +1,21 @@
+# Example design_context.yaml section for parts that are not in the STEP file.
+# All sizes are made up. Every number is yours, in mm, and is printed as "Stated by the designer".
+# Pass it with: stepscribe pack enclosure.step --context examples/components.yaml
+components:
+  - name: main board
+    kind: board
+    size_mm: [40.0, 22.0, 1.6]     # width, length, thickness
+    z_bottom_mm: 3.0               # underside above the floor of the recess
+    position_mm: [10.0, 8.0]       # x, y of the lower corner, in the holding part's axes
+    tallest_part_mm: 4.5           # the tallest thing on the board, above its top face
+  - name: slide switch
+    kind: switch
+    mounted_on: main board                 # heights are measured from the top face of that board
+    lever: {height_mm: 6.5, direction: "+x", travel_mm: 3.0}
+  - name: usb connector
+    kind: connector
+    opening: {size_mm: [9.0, 3.2], face: "-y", centre_mm: [20.0, 9.0]}   # centre: the two axes along the face
+  - name: button
+    kind: button
+    position_mm: [30.0, 15.0]
+    height_mm: 5.0

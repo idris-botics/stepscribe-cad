@@ -225,9 +225,21 @@ class UnderstandingPipeline:
             if str(exc) not in report.warnings:
                 report.warnings.append(str(exc))
             return
-        if not intent:
-            return
         found: list[str] = []
+        from stepscribe.understanding.components import check_components, parse_components
+
+        try:
+            comps = parse_components(context)
+        except ValueError as exc:
+            found.append(str(exc))
+            comps = None
+        if comps:
+            found += check_components(comps, report)[1]
+        if not intent:
+            for w in found:
+                if w not in report.warnings:
+                    report.warnings.append(w)
+            return
         apply_joined(self.kin, self.ctx, intent, report, found)
         found += resolve_notes(intent, report)[1]
         for w in found:

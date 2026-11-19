@@ -234,6 +234,18 @@ def feature_notes_block() -> Shape:
     return block
 
 
+def component_box() -> Shape:
+    """A 50 x 40 x 20 box (z from -10 to 10) for the T051 component checks, made-up sizes.
+
+    - a 38 x 30 pocket 10 deep in the top face (floor at z = 0),
+    - a 9 x 3 opening 2 deep in the -Y face, centred at x = -5, z = 3.
+    """
+    box = Box(50, 40, 20)
+    box -= Pos(0, 0, 5) * Box(38, 30, 10.0001)
+    box -= Pos(-5, -19, 3) * Box(9, 2.0001, 3)
+    return box
+
+
 def feature_notes_plate() -> Shape:
     """A 40 x 30 x 3 plate with a 2 x 30 through slot (it splits the plate: use a shorter one)."""
     return Box(40, 30, 3) - Box(30, 2, 3)
@@ -311,6 +323,7 @@ FIXTURES: dict[str, Callable[[], Shape]] = {
     "near_edge_hole": near_edge_hole,
     "cross_drilled_block": cross_drilled_block,
     "feature_notes_block": feature_notes_block,
+    "component_box": component_box,
     "feature_notes_plate": feature_notes_plate,
     "feature_notes_step": feature_notes_step,
     "dimension_block": dimension_block,
