@@ -46,20 +46,30 @@ def _key(path: Path, options: AnalyzeOptions) -> str:
     return cache.cache_key(path, options)
 
 
-def _need_report(path: str) -> Report:
-    """The cached report of *path*; never analyses. Raises NotAnalysed with the way forward."""
+INLINE_ANALYSIS_MAX_S = (
+    20.0  # a tool that needs the geometry analyses a file inline only if it should take less
+)
+
+
+def _not_analysed(p: Path) -> NotAnalysed:
+    """The one message every tool gives for a file that has not been analysed yet."""
     from stepscribe.jobs import initial_eta_s
 
+    eta = max(1, int(initial_eta_s(p)))
+    return NotAnalysed(
+        f"{p.name} has not been analysed yet. Call start_analysis with this path, poll "
+        f"get_job_status until it reports done (about {eta} s), then ask again."
+    )
+
+
+def _need_report(path: str) -> Report:
+    """The cached report of *path*; never analyses. Raises NotAnalysed with the way forward."""
     p = Path(path)
     if not p.is_file():
         raise ValueError(f"file not found: {path}")
     report = cache.load_report(p, AnalyzeOptions(no_timestamp=True))
     if report is None:
-        eta = max(1, int(initial_eta_s(p)))
-        raise NotAnalysed(
-            f"{p.name} has not been analysed yet. Call start_analysis with this path, poll "
-            f"get_job_status until it reports done (about {eta} s), then ask again."
-        )
+        raise _not_analysed(p)
     return report
 
 
@@ -145,8 +155,14 @@ def _prune_sessions() -> None:
         _sessions.pop(next(iter(_sessions)))
 
 
-def get_analysis(path: str, material: str | None = None) -> Analysis:
-    """Analysis of *path*, cached by file hash (and the options that change results)."""
+def get_analysis(path: str, material: str | None = None, *, inline_only: bool = False) -> Analysis:
+    """Analysis of *path*, cached by file hash (and the options that change results).
+
+    With *inline_only*, a file that is not analysed yet and would take ``INLINE_ANALYSIS_MAX_S`` seconds or more
+    raises NotAnalysed (the same message as the other tools) instead of holding the call.
+    """
+    from stepscribe.jobs import initial_eta_s
+
     p = Path(path)
     if not p.is_file():
         raise ValueError(f"file not found: {path}")
@@ -155,6 +171,8 @@ def get_analysis(path: str, material: str | None = None) -> Analysis:
     if key in _cache:
         _cache.move_to_end(key)
         return _cache[key]
+    if inline_only and initial_eta_s(p) >= INLINE_ANALYSIS_MAX_S:
+        raise _not_analysed(p)
     analysis = analyze_full(p, options)
     if not analysis.parts:
         errors = "; ".join(str(e.get("error")) for e in analysis.report.errors)
@@ -296,12 +314,15 @@ def _resolve_instance(a: Analysis, token: str) -> InstanceData:
 
 
 @_folder_aware
+@_report_tool
 def measure_distance(path: str, a: str, b: str) -> str:
     """Minimum distance between two instances (ID, name, path, or a part ID used once)."""
-    an = get_analysis(path)
+    an = get_analysis(path, inline_only=True)
     if an.report.assembly is None:
         raise ValueError("measure_distance needs an assembly with at least two instances")
     ia, ib = _resolve_instance(an, a), _resolve_instance(an, b)
+    if ia.id == ib.id:
+        raise ValueError("the same instance was given twice; give two different instances")
     dss = BRepExtrema_DistShapeShape(ia.shape, ib.shape)
     dss.Perform()
     if not dss.IsDone():
