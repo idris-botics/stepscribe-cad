@@ -298,6 +298,7 @@ def write_pack_build(
                 lines.append(f"Cross-sections unavailable ({type(exc).__name__}).")
         if lines:
             dims[ap.part.id] = lines
+    from stepscribe.understanding.components import component_lines
     from stepscribe.understanding.intent import intent_lines, parse_intent, resolve_notes
 
     notes = resolve_notes(parse_intent(ctx), report)[0]
@@ -367,7 +368,10 @@ def write_pack_build(
         put(
             "04_design_context.md",
             env.get_template("04_design_context.md.j2").render(
-                ctx=ctx, qa=qa, intent=intent_lines(parse_intent(ctx), report)
+                ctx=ctx,
+                qa=qa,
+                intent=intent_lines(parse_intent(ctx), report),
+                components=component_lines(ctx, report),
             ),
         )
     header_args = {
