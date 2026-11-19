@@ -47,12 +47,15 @@ class Probe:
 
 def robot_checks() -> list[Check]:
     """What is available for `validate-robot`: the built-in checks and any installed library adapter."""
+    from stepscribe.robot_check import backends
     from stepscribe.robot_check.backends import INSTALL_HINT, available_backends
 
     checks = [
         Check("robot validation: structural checks", "ok", "built in, no extra library needed")
     ]
     found = available_backends()
+    for name, cls in backends.BROKEN_PLUGINS:
+        checks.append(Check(f"plug-in {name}", "warn", f"could not be loaded ({cls})"))
     if found:
         listed = ", ".join(f"{n} {b.version()}" for n, b in found.items())
         checks.append(Check("robot validation: library cross-check", "ok", listed))

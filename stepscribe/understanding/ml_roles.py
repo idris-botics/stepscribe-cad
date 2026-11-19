@@ -84,14 +84,22 @@ def load_role_models(context: Mapping[str, Any] | None = None) -> dict[str, Role
 
 
 def role_scores(
-    part: Part, models: dict[str, RoleModel], weight: float
+    part: Part,
+    models: dict[str, RoleModel],
+    weight: float,
+    failed: list[str] | None = None,
 ) -> dict[str, tuple[str, float]]:
-    """Role -> (model name, evidence weight) from every model; a probability times *weight*."""
+    """Role -> (model name, evidence weight) from every model; a probability times *weight*.
+
+    A model that raises is left out for this part; its name is added once to *failed* when that list is given.
+    """
     best: dict[str, tuple[str, float]] = {}
     for name, model in sorted(models.items()):
         try:
             probs = model(part)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - a broken optional model must not break the analysis
+            if failed is not None and name not in failed:
+                failed.append(name)
             continue
         for role, p in probs.items():
             w = float(p) * weight

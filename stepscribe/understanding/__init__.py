@@ -36,6 +36,12 @@ def part_understanding(
         for fid in fl.face_ids:
             feature_faces.setdefault(fid, fl.id)
     aag = build_aag(geom, feature_faces)
+    if aag.skipped_edges:
+        note = (
+            f"{aag.skipped_edges} face-adjacency edge(s) could not be classified and were left out"
+        )
+        if note not in part.warnings:
+            part.warnings.append(note)
     features = structural_features(aag, part)
     axes = [np.array([a.x, a.y, a.z]) for a in part.obb.axes]
     sym = part_symmetry(geom, axes)

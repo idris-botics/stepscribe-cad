@@ -385,7 +385,9 @@ def read_step(path: str | Path) -> StepModel:
     if not model.instances:
         raise StepReadError(f"no shapes found in {p.name}")
     _drop_empty_prototypes(model, p.name)
-    model.dimensions = read_dimensions(doc.Main())
+    model.dimensions, unreadable = read_dimensions(doc.Main())
+    if unreadable:
+        model.warnings.append(f"{unreadable} dimension(s) in the file could not be read")
     return model
 
 

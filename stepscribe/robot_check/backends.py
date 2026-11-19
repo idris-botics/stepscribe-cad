@@ -71,13 +71,20 @@ def _builtin() -> None:
         _REGISTRY.setdefault(factory.name, factory)
 
 
+BROKEN_PLUGINS: list[
+    tuple[str, str]
+] = []  # (plug-in name, exception class) of entry points that did not load
+
+
 def _discover() -> None:
     _builtin()
     for ep in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
         if ep.name not in _REGISTRY:
             try:
                 register_backend(ep.name, ep.load())
-            except Exception:  # noqa: BLE001 - a broken plug-in must not stop the validation
+            except Exception as exc:  # noqa: BLE001 - a broken plug-in must not stop the validation
+                if (ep.name, type(exc).__name__) not in BROKEN_PLUGINS:
+                    BROKEN_PLUGINS.append((ep.name, type(exc).__name__))
                 continue
 
 

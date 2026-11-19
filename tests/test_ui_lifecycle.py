@@ -325,3 +325,44 @@ def test_real_processes_one_instance_then_quit_leaves_nothing_behind(tmp_path: P
     finally:
         if first.poll() is None:
             first.kill()
+
+
+# ---------------------------------------------------------------- T028: an error is not taken for "empty"
+class _FakeProc:
+    def __init__(self, alive: bool) -> None:
+        self.alive = alive
+
+    def is_alive(self) -> bool:
+        return self.alive
+
+    def join(self, timeout: float | None = None) -> None:
+        return None
+
+
+class _FlakyQueue:
+    """get() raises the given errors in order, then ``queue.Empty`` for ever."""
+
+    def __init__(self, errors: list[BaseException]) -> None:
+        self.errors = errors
+
+    def get(self, timeout: float | None = None) -> Any:
+        import queue
+
+        raise self.errors.pop(0) if self.errors else queue.Empty()
+
+    def empty(self) -> bool:
+        return True
+
+
+def test_a_broken_queue_is_an_error_not_an_empty_one(ui: Ui) -> None:
+    state = JobState(id="j1", name="x.step")
+    ui.app._drain(state, _FlakyQueue([RuntimeError("the queue is broken")]), _FakeProc(True))  # type: ignore[arg-type]
+    assert state.done and state.error and "RuntimeError" in state.error
+
+
+def test_an_empty_queue_keeps_waiting_and_a_dead_process_ends_the_job(ui: Ui) -> None:
+    import queue
+
+    state = JobState(id="j2", name="x.step")
+    ui.app._drain(state, _FlakyQueue([queue.Empty(), queue.Empty()]), _FakeProc(False))  # type: ignore[arg-type]
+    assert state.done and state.error == "the analysis process stopped unexpectedly"

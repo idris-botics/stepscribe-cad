@@ -192,3 +192,25 @@ def test_the_reader_keeps_the_names_it_always_did(rich: Path) -> None:
     model = read_step(rich)
     assert sorted(p.name for p in model.protos.values()) == ["Bracket", "Plain"]
     assert len(model.dimensions) == 2
+
+
+def test_dimensions_that_cannot_be_read_are_counted(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from types import SimpleNamespace
+
+    from OCP.TDF import TDF_Label
+
+    from stepscribe.io import step_meta
+
+    fake_tool = SimpleNamespace(
+        GetDimensionLabels=lambda seq: [seq.Append(TDF_Label()) for _ in range(3)]
+    )
+    monkeypatch.setattr(
+        step_meta, "XCAFDoc_DocumentTool", SimpleNamespace(DimTolTool_s=lambda _main: fake_tool)
+    )
+
+    def refuse(_label):  # type: ignore[no-untyped-def]
+        raise RuntimeError("not a dimension")
+
+    monkeypatch.setattr(step_meta, "XCAFDoc_Dimension", SimpleNamespace(Set_s=refuse))
+    dims, unreadable = step_meta.read_dimensions(TDF_Label())
+    assert dims == [] and unreadable == 3
