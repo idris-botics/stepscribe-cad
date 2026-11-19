@@ -141,7 +141,8 @@ _IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 
 def test_diff_names_a_turned_instance(step_files) -> None:  # type: ignore[no-untyped-def]
     """The rotation matrix is compared, not only the position."""
-    from stepscribe.mcp.tools import _instance_changes, get_analysis
+    from stepscribe.compare.describe import describe_changes
+    from stepscribe.mcp.tools import get_analysis
 
     analysed(step_files["rotated_assembly"])
     report = get_analysis(str(step_files["rotated_assembly"])).report
@@ -149,9 +150,9 @@ def test_diff_names_a_turned_instance(step_files) -> None:  # type: ignore[no-un
     turned = report.model_copy(deep=True)
     quarter = next(i for i in turned.assembly.instances if i.rotation_matrix != _IDENTITY)  # type: ignore[union-attr]
     quarter.rotation_matrix = [list(row) for row in _IDENTITY]
-    lines = _instance_changes(report, turned)
+    lines = describe_changes(report, turned)
     assert len(lines) == 1 and "rotated" in lines[0] and "moved" not in lines[0]
-    assert _instance_changes(report, report) == []
+    assert describe_changes(report, report) == []
 
 
 def test_results_are_cached_by_file_hash(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

@@ -184,6 +184,7 @@ Beyond measuring, stepscribe forms rule-based hypotheses about a design (no mode
 stepscribe pack robot.step --check-motion          # adds 05_understanding.md and joint arrows on the images
 stepscribe kinematics robot.step                   # links, joints, mechanisms, Mermaid diagram
 stepscribe weak-spots robot.step --material alu    # the risk table
+stepscribe diff old.step new.step                  # what changed: parts, holes, positions, joints, weak spots
 stepscribe questions robot.step                    # lists questions, adds an answers: stub to design_context.yaml
 stepscribe questions robot.step --json             # the same as JSON, for scripts
 stepscribe answer robot.step --id QDC283C --value pla   # answer one question (also --skip, --not-sure, --undo)
