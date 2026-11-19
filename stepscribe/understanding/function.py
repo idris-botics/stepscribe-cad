@@ -519,6 +519,7 @@ def assign_roles(
                 best[inst.part_id][role] = (score, s.evidence[role])
     models = ml_models if ml_models is not None else load_role_models()  # none unless switched on
     ml_weight = float(c.get("ml", {}).get("weight", 0.8))
+    ml_failed: list[str] = []
     for ap in analysis.parts:
         if ap.part.understanding is None:
             continue
@@ -526,11 +527,15 @@ def assign_roles(
         for role, (score, ev) in best.get(ap.part.id, {}).items():
             merged.scores[role] = score
             merged.evidence[role] = ev
-        for role, (name, w) in role_scores(ap.part, models, ml_weight).items():
+        for role, (name, w) in role_scores(ap.part, models, ml_weight, ml_failed).items():
             merged.add(
                 {role: w}, f"ml:{name}", [ap.part.id], f"the learned model '{name}' suggests it"
             )
         ap.part.understanding.roles = _top(merged, c)
+    for name in ml_failed:
+        note = f"learned role model '{name}' raised an error and was left out where it did"
+        if note not in analysis.report.warnings:
+            analysis.report.warnings.append(note)
 
 
 def _neighbours_of_confirmed(

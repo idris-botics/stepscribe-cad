@@ -30,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from queue import Empty as QueueEmpty
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -198,7 +199,7 @@ class App:
             while not state.done:
                 try:
                     msg = queue.get(timeout=0.5)
-                except Exception:  # noqa: BLE001 - queue.Empty
+                except QueueEmpty:
                     if not proc.is_alive() and queue.empty():
                         state.error = state.error or "the analysis process stopped unexpectedly"
                         state.done = True
@@ -222,6 +223,11 @@ class App:
                     state.error_log = msg.get("log")
                     state.error_saved = msg.get("saved")
                     state.done = True
+        except Exception as exc:  # noqa: BLE001 - the page shows it; a broken queue must not look like "still running"
+            state.error = (
+                state.error or f"the analysis could not be followed: {type(exc).__name__}: {exc}"
+            )
+            state.done = True
         finally:
             if not released:
                 RUNNER.release()  # the interview session that may follow is light
@@ -274,8 +280,10 @@ class App:
             s.cmd_q.put(payload)
             try:
                 return dict(s.reply_q.get(timeout=timeout))
-            except Exception:  # noqa: BLE001 - queue.Empty
+            except QueueEmpty:
                 return {"error": "the session did not answer in time"}
+            except Exception as exc:  # noqa: BLE001 - say what failed instead of calling it a timeout
+                return {"error": f"the session failed: {type(exc).__name__}"}
 
     # ----------------------------------------------------------- housekeeping
     def prune(self) -> None:

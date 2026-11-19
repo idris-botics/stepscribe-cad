@@ -87,6 +87,7 @@ class AAG:
     attrs: list[FaceAttr]
     edges: list[AAGEdge]
     adj: dict[int, list[AAGEdge]] = field(default_factory=dict)
+    skipped_edges: int = 0  # edges whose two faces could not be classified: left out of the graph
 
     def neighbors(self, i: int) -> list[int]:
         """Sorted unique neighbour indices of face *i*."""
@@ -233,6 +234,7 @@ def build_aag(geom: PartGeom, feature_faces: dict[str, str] | None = None) -> AA
     emap = EdgeFaceMap()
     TopExp.MapShapesAndAncestors_s(geom.shape, TopAbs_EDGE, TopAbs_FACE, emap)
     edges: list[AAGEdge] = []
+    skipped = 0
     projectors: dict[int, ShapeAnalysis_Surface] = {}
     for k in range(1, emap.Extent() + 1):
         edge = as_edge(emap.FindKey(k))
@@ -248,7 +250,8 @@ def build_aag(geom: PartGeom, feature_faces: dict[str, str] | None = None) -> AA
         f1, f2 = table.faces[ia].face, table.faces[ib].face
         try:
             kind, ang, dih, mid, tan, ln = _classify(f1, f2, edge, projectors)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - counted, and said once on the part
+            skipped += 1
             continue
         edges.append(AAGEdge(ia, ib, kind, ang, dih, ln, mid, tan))
     edges.sort(
@@ -264,7 +267,7 @@ def build_aag(geom: PartGeom, feature_faces: dict[str, str] | None = None) -> AA
     for e in edges:
         adj.setdefault(e.a, []).append(e)
         adj.setdefault(e.b, []).append(e)
-    return AAG(geom, attrs, edges, adj)
+    return AAG(geom, attrs, edges, adj, skipped)
 
 
 def aag_to_dict(aag: AAG) -> dict[str, object]:
