@@ -31,6 +31,43 @@ class Job:
     export: dict[str, Any] = field(default_factory=dict)  # extra export() parameters
     paths: list[str] | None = None  # several files combined into one pack (path is the first)
     name: str | None = None  # name of the combined model
+    out_name: str | None = (
+        None  # the name for the outputs when another input has the same file name
+    )
+
+
+def _out_stem(job: Job) -> str:
+    """The name that outputs of *job* carry: its own file name, or the one given for a repeated name."""
+    return job.out_name or Path(job.path).stem
+
+
+def _pack_dir(job: Job, out: Path) -> Path | None:
+    """The pack folder for a job whose outputs are renamed (None: the usual name)."""
+    if not job.out_name:
+        return None
+    from stepscribe.pack.writer import _safe
+
+    return out / f"{_safe(job.out_name)}_context_pack"
+
+
+def output_names(files: list[Path]) -> dict[Path, str]:
+    """For inputs that would write to one name, the name each repeat gets; unique inputs are absent.
+
+    Inputs are taken in sorted order: the first of a name keeps it; a repeat becomes ``<stem>_<suffix>``
+    (``a.stp`` -> ``a_stp``), or ``<stem>_2``, ``_3`` if that is taken too. Names are compared in lower case.
+    """
+    from stepscribe.io.multi import unique_name
+
+    used: set[str] = set()
+    renamed: dict[Path, str] = {}
+    for f in sorted(files, key=lambda q: (str(q).lower(), str(q))):
+        if f.stem.lower() not in used:
+            used.add(f.stem.lower())
+            continue
+        candidate = f"{f.stem}_{f.suffix.lstrip('.').lower()}"
+        renamed[f] = candidate if candidate.lower() not in used else unique_name(f.stem, used)
+        used.add(renamed[f].lower())
+    return renamed
 
 
 def options_from_dict(d: dict[str, Any]) -> AnalyzeOptions:
@@ -86,9 +123,7 @@ def process_file(job: Job, callback: ProgressFn | None = None) -> dict[str, Any]
         if analysis.report.errors and not analysis.report.parts:
             status = "error"
         elif job.mode == "analyze":
-            write_report(
-                analysis.report, out / f"{Path(job.path).stem}.report.json", opts.precision
-            )
+            write_report(analysis.report, out / f"{_out_stem(job)}.report.json", opts.precision)
             status = "ok"
         else:
             pack_dir = str(
@@ -106,6 +141,7 @@ def process_file(job: Job, callback: ProgressFn | None = None) -> dict[str, Any]
                     mesh_visual_max_triangles=job.export.get("mesh_visual_max_triangles"),
                     image_set=str(job.export.get("image_set", "basic")),
                     image_max_side=int(job.export.get("image_max_side", 1200)),
+                    folder=_pack_dir(job, out),
                 )
             )
             status = "ok"
@@ -124,9 +160,11 @@ def process_file(job: Job, callback: ProgressFn | None = None) -> dict[str, Any]
         info = failure(
             exc,
             out,
-            Path(job.path).stem,
+            _out_stem(job),
             tracker.stage_name if tracker is not None else None,
-            pack_folder(analysis, out) if analysis is not None and job.mode == "pack" else None,
+            (_pack_dir(job, out) or pack_folder(analysis, out))
+            if analysis is not None and job.mode == "pack"
+            else None,
             robot_expected=bool(kin is not None and kin.joints),
         )
         return {
@@ -158,7 +196,9 @@ def _export_file(job: Job, opts: AnalyzeOptions, tracker: Tracker, start: float)
     from stepscribe.models.schema import Report
 
     extra = dict(job.export)
-    hit = cached_export(job.path, job.out_dir, opts, job.context_file, **extra)
+    hit = cached_export(
+        job.path, job.out_dir, opts, job.context_file, out_name=job.out_name, **extra
+    )
     result = hit or export(
         job.path,
         job.out_dir,
@@ -166,6 +206,7 @@ def _export_file(job: Job, opts: AnalyzeOptions, tracker: Tracker, start: float)
         job.context_file,
         images=job.images,
         tracker=tracker,
+        out_name=job.out_name,
         **extra,
     )
     report = Report.model_validate_json(
