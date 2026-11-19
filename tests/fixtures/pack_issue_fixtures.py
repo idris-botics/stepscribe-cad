@@ -66,7 +66,42 @@ def rotated_assembly(out: Path = FIXTURE_DIR) -> Path:
     return write_assembly(out / "rotated_assembly.step", {"Bar": bar}, root)
 
 
+def _diff_version(
+    out: Path, name: str, hole_x: float, motor_at: tuple[float, float, float]
+) -> Path:
+    plate = Box(60, 40, 5) - Pos(hole_x, 0, 0) * Cylinder(2, 6)
+    root = Node(
+        "Diff",
+        children=[Node("Plate", "Plate", Location()), Node("Motor", "Motor", Location(motor_at))],
+    )
+    return write_assembly(out / f"{name}.step", {"Plate": plate, "Motor": Box(20, 20, 30)}, root)
+
+
+def diff_v1(out: Path = FIXTURE_DIR) -> Path:
+    """A plate with a hole at x=-20 and a motor standing on it."""
+    return _diff_version(out, "diff_v1", -20, (0, 0, 17.5))
+
+
+def diff_v2(out: Path = FIXTURE_DIR) -> Path:
+    """As diff_v1, the hole at x=+10 (30 mm along)."""
+    return _diff_version(out, "diff_v2", 10, (0, 0, 17.5))
+
+
+def diff_v3(out: Path = FIXTURE_DIR) -> Path:
+    """As diff_v1, the motor 200 mm away along X."""
+    return _diff_version(out, "diff_v3", -20, (200, 0, 17.5))
+
+
 def generate_pack_issue_fixtures(out: Path = FIXTURE_DIR) -> dict[str, Path]:
     return {
-        fn.__name__: fn(out) for fn in (large_thin_plate, plain_shaft, round_disc, rotated_assembly)
+        fn.__name__: fn(out)
+        for fn in (
+            large_thin_plate,
+            plain_shaft,
+            round_disc,
+            rotated_assembly,
+            diff_v1,
+            diff_v2,
+            diff_v3,
+        )
     }

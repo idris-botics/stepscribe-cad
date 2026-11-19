@@ -586,7 +586,7 @@ def _copy_export(result: Any, dest: Path) -> Path:
 
 @_report_tool
 def diff(path_a: str, path_b: str) -> str:
-    """What changed between two versions of a design (parts by name, BOM, counts)."""
+    """What changed between two versions of a design: parts by name, moved holes, moved or turned instances, touches, BOM, counts."""
     ra, rb = _need_report(path_a), _need_report(path_b)
     pa = {p.name: p for p in ra.parts}
     pb = {p.name: p for p in rb.parts}
@@ -606,13 +606,117 @@ def diff(path_a: str, path_b: str) -> str:
     jb = len(rb.assembly.fasteners) if rb.assembly else 0
     if ja != jb:
         lines.append(f"- Fastener joints changed from {ja} to {jb}.")
-    return "\n".join(lines) or "No differences found in parts, quantities or joints."
+    lines.extend(_instance_changes(ra, rb))
+    return "\n".join(lines) or "No differences found in parts, positions, quantities or joints."
+
+
+MAX_DIFF_LINES = 10  # of one kind, per part or per design; then "... and N more"
+POSITION_TOL_MM = 0.01
+ROTATION_TOL = 1e-6
+
+
+def _capped(lines: list[str]) -> list[str]:
+    if len(lines) <= MAX_DIFF_LINES:
+        return lines
+    return [*lines[:MAX_DIFF_LINES], f"- ... and {len(lines) - MAX_DIFF_LINES} more."]
+
+
+def _keyed_instances(r: Report) -> dict[tuple[str, int], Any]:
+    """``{(part name, k): instance}``; k counts the instances of one part in order of position."""
+    if r.assembly is None:
+        return {}
+    names = {p.id: p.name for p in r.parts}
+    groups: dict[str, list[Any]] = {}
+    for inst in r.assembly.instances:
+        if inst.part_id in names:
+            groups.setdefault(names[inst.part_id], []).append(inst)
+    out: dict[tuple[str, int], Any] = {}
+    for name, items in groups.items():
+        items.sort(
+            key=lambda i: (round(i.position.x, 2), round(i.position.y, 2), round(i.position.z, 2))
+        )
+        for k, inst in enumerate(items):
+            out[(name, k)] = inst
+    return out
+
+
+def _touching(r: Report, keys: dict[str, tuple[str, int]]) -> set[frozenset[tuple[str, int]]]:
+    """The pairs of instances that touch (a contact other than a near miss)."""
+    if r.assembly is None:
+        return set()
+    return {
+        frozenset((keys[c.instance_a], keys[c.instance_b]))
+        for c in r.assembly.contacts
+        if c.kind != "near_miss" and c.instance_a in keys and c.instance_b in keys
+    }
+
+
+def _predicates(
+    r: Report, keys: dict[str, tuple[str, int]]
+) -> dict[frozenset[tuple[str, int]], set[str]]:
+    """The relation predicates between each pair of instances."""
+    out: dict[frozenset[tuple[str, int]], set[str]] = {}
+    if r.assembly is None:
+        return out
+    for rel in r.assembly.relations:
+        if rel.subject in keys and rel.object in keys:
+            out.setdefault(frozenset((keys[rel.subject], keys[rel.object])), set()).add(
+                rel.predicate
+            )
+    return out
+
+
+def _instance_changes(ra: Report, rb: Report) -> list[str]:
+    """Instances that moved or turned, and pairs that started or stopped touching."""
+    ia, ib = _keyed_instances(ra), _keyed_instances(rb)
+    if not ia or not ib:
+        return []
+    moved: list[str] = []
+    for key in sorted(ia.keys() & ib.keys()):
+        a, b = ia[key], ib[key]
+        shift = float(
+            np.linalg.norm(
+                [
+                    b.position.x - a.position.x,
+                    b.position.y - a.position.y,
+                    b.position.z - a.position.z,
+                ]
+            )
+        )
+        turn = float(np.max(np.abs(np.array(b.rotation_matrix) - np.array(a.rotation_matrix))))
+        did = []
+        if shift > POSITION_TOL_MM:
+            did.append(f"moved {fmt(shift, 1)} mm")
+        if turn > ROTATION_TOL:
+            did.append("rotated")
+        if did:
+            moved.append(f"- {key[0]} ({b.id}) " + " and ".join(did) + ".")
+
+    keys_a = {i.id: k for k, i in ia.items()}
+    keys_b = {i.id: k for k, i in ib.items()}
+    common = ia.keys() & ib.keys()
+    ta, tb = _touching(ra, keys_a), _touching(rb, keys_b)
+    touches: list[str] = []
+    for pair in sorted(ta | tb, key=sorted):
+        if not pair <= common:
+            continue  # a part that came or went is already reported
+        x, y = sorted(pair)
+        if pair in ta and pair not in tb:
+            touches.append(f"- {x[0]} no longer touches {y[0]}.")
+        elif pair in tb and pair not in ta:
+            touches.append(f"- {x[0]} now touches {y[0]}.")
+    pa, pb = _predicates(ra, keys_a), _predicates(rb, keys_b)
+    for pair in sorted(pa.keys() & pb.keys(), key=sorted):
+        if pair <= common and pair in ta and pair in tb and pa[pair] != pb[pair]:
+            x, y = sorted(pair)
+            before = ", ".join(sorted(p.replace("_", " ") for p in pa[pair]))
+            after = ", ".join(sorted(p.replace("_", " ") for p in pb[pair]))
+            touches.append(f"- {x[0]} and {y[0]}: {before} → {after}.")
+    return _capped(moved) + _capped(touches)
 
 
 def _part_changes(a: Part, b: Part) -> list[str]:
     out: list[str] = []
-    if a.content_hash == b.content_hash:
-        return out
     if abs(a.mass.volume_mm3 - b.mass.volume_mm3) > 1e-3 * max(a.mass.volume_mm3, 1.0):
         out.append(
             f"- {a.name}: volume {fmt(a.mass.volume_mm3, 1)} → {fmt(b.mass.volume_mm3, 1)} mm³."
@@ -626,7 +730,46 @@ def _part_changes(a: Part, b: Part) -> list[str]:
     hb = sorted(round(h.diameter_mm, 2) for h in b.holes)
     if ha != hb:
         out.append(f"- {a.name}: holes {len(ha)} → {len(hb)} (diameters {ha} → {hb}).")
-    return out or [f"- {a.name}: geometry changed (content hash differs)."]
+    out.extend(_moved_holes(a, b))
+    if not out and a.content_hash != b.content_hash:
+        return [f"- {a.name}: geometry changed (content hash differs)."]
+    return out
+
+
+def _moved_holes(a: Part, b: Part) -> list[str]:
+    """Holes of the same diameter that sit somewhere else: paired by diameter, then by nearest axis point.
+
+    Only where both versions have the same number of holes of that diameter; otherwise the pairing would
+    be a guess, and the line about the count already says that holes came or went.
+    """
+    lines: list[str] = []
+    by_d_a: dict[float, list[Any]] = {}
+    by_d_b: dict[float, list[Any]] = {}
+    for h in a.holes:
+        by_d_a.setdefault(round(h.diameter_mm, 2), []).append(h)
+    for h in b.holes:
+        by_d_b.setdefault(round(h.diameter_mm, 2), []).append(h)
+    for d in sorted(by_d_a.keys() & by_d_b.keys()):
+        la, lb = by_d_a[d], by_d_b[d]
+        if len(la) != len(lb):
+            continue
+        pa = [np.array([h.axis.origin.x, h.axis.origin.y, h.axis.origin.z]) for h in la]
+        pb = [np.array([h.axis.origin.x, h.axis.origin.y, h.axis.origin.z]) for h in lb]
+        pairs = sorted(
+            (float(np.linalg.norm(pa[i] - pb[j])), i, j)
+            for i in range(len(la))
+            for j in range(len(lb))
+        )
+        used_a: set[int] = set()
+        used_b: set[int] = set()
+        for dist, i, j in pairs:
+            if i in used_a or j in used_b:
+                continue
+            used_a.add(i)
+            used_b.add(j)
+            if dist > POSITION_TOL_MM:
+                lines.append(f"- {a.name}: hole dia {fmt(d)} moved {fmt(dist, 1)} mm.")
+    return _capped(lines)
 
 
 TOOLS: dict[str, Any] = {
