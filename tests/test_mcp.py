@@ -113,6 +113,29 @@ def test_diff_of_a_file_with_itself(step_files) -> None:  # type: ignore[no-unty
     )
 
 
+def test_diff_with_two_parts_of_one_name(step_files) -> None:  # type: ignore[no-untyped-def]
+    analysed(step_files["same_name_v1"], step_files["same_name_v2"])
+    a, b = str(step_files["same_name_v1"]), str(step_files["same_name_v2"])
+    text = tools.diff(a, b)
+    assert "No differences" not in text
+    assert "volume 8000.0 → 10000.0 mm³" in text and "size 20.0" in text  # the 20 cube grew
+    assert "1000.0" not in text  # the unchanged 10 mm cube is not mentioned
+    assert all("Bracket (PRT" in line for line in text.splitlines())  # each line says which one
+    assert "Added part" not in text and "Removed part" not in text
+    assert tools.diff(a, a) == "No differences found in parts, positions, quantities or joints."
+
+
+def test_diff_says_which_of_several_same_named_parts_came(step_files) -> None:  # type: ignore[no-untyped-def]
+    analysed(step_files["same_name_v1"], step_files["same_name_v3"])
+    text = tools.diff(str(step_files["same_name_v1"]), str(step_files["same_name_v3"]))
+    assert "Added part Bracket (" in text and "one of 3 named Bracket" in text
+    assert (
+        "Removed part" not in text and "size" not in text
+    )  # the two that were there are unchanged
+    back = tools.diff(str(step_files["same_name_v3"]), str(step_files["same_name_v1"]))
+    assert "Removed part Bracket (one of 3 named Bracket)." in back
+
+
 _IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 
 
