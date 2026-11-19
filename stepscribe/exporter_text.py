@@ -18,6 +18,7 @@ from stepscribe.describe.assembly_describer import assembly_core_context
 from stepscribe.describe.budget import PackSections, estimate_tokens
 from stepscribe.describe.image_captions import caption_for
 from stepscribe.describe.part_describer import level2_context
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Part, Report
 from stepscribe.pack.writer import PackBuild
 from stepscribe.text_safety import DATA_NOTICE
@@ -364,7 +365,7 @@ def _fit(builder: Callable[[int], str], start: int, cap: int) -> str:
 def _spot_sort(report: Report) -> list[Any]:
     u = report.understanding
     spots = list(u.weak_spots) if u else []
-    return sorted(spots, key=lambda w: (SEVERITY_ORDER.get(w.severity, 9), w.id))
+    return sorted(spots, key=lambda w: (SEVERITY_ORDER.get(w.severity, 9), id_key(w.id)))
 
 
 def compose_small(

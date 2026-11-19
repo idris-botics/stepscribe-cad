@@ -156,3 +156,38 @@ def test_a_large_file_is_read_in_pieces_and_still_answers(tmp_path) -> None:  # 
 
 def test_an_existing_inch_fixture_still_reads_in(analyses) -> None:  # type: ignore[no-untyped-def]
     assert analyses("cube_1in").report.meta.original_length_unit == "in"
+
+
+# ------------------------------------------------------------------------------ T018: IDs sort by number
+def test_ids_sort_by_number() -> None:
+    from stepscribe.ids import id_key
+
+    assert sorted(["PRT1000", "PRT101", "PRT100", "PRT002"], key=id_key) == [
+        "PRT002",
+        "PRT100",
+        "PRT101",
+        "PRT1000",
+    ]
+    assert sorted(["F10000", "F9999", "F0001"], key=id_key) == ["F0001", "F9999", "F10000"]
+    assert sorted(["INS10", "H001", "INS2"], key=id_key) == ["H001", "INS2", "INS10"]
+    assert id_key("none") == ("none", -1, "none")  # no digits: sorts by its text
+
+
+def test_part_order_with_1200_parts() -> None:
+    from stepscribe.analysis import assign_part_ids
+    from stepscribe.ids import id_key
+
+    class Fake:
+        def __init__(self, n: int) -> None:
+            self.name = f"part_{n:04d}"
+            self.content_hash = f"{n:016x}"
+            self.id = ""
+
+    parts = [Fake(n) for n in range(1200)]
+    assign_part_ids(parts)  # type: ignore[arg-type]
+    ordered = sorted(parts, key=lambda p: id_key(p.id))
+    assert ordered[999].id == "PRT1000"
+    assert [p.id for p in ordered[:3]] == ["PRT001", "PRT002", "PRT003"]
+    assert [p.name for p in ordered] == sorted(
+        p.name for p in parts
+    )  # numeric order is name order here

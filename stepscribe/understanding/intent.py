@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Part, Report
 
 if TYPE_CHECKING:
@@ -198,7 +199,7 @@ def apply_joined(
         ok = True
         for token in (j.a, j.b):
             insts = instances_for(token, report)
-            have = sorted({g.id for g in model.links if insts & set(g.instance_ids)})
+            have = sorted({g.id for g in model.links if insts & set(g.instance_ids)}, key=id_key)
             if not insts or not have:
                 warnings.append(f"joined: nothing matches '{token}' (pair {j.a} and {j.b})")
                 ok = False
