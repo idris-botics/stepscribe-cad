@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 
 from stepscribe.describe.phrases import fmt
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Contact, Part, Report, WeakSpot
 
 MAX_HOLE_LABELS = 40  # holes named on a hole map (the rest stay in the hole table)
@@ -158,7 +159,7 @@ def section_plane(part: Part) -> tuple[int, float]:
     lo = [part.bbox.min.x, part.bbox.min.y, part.bbox.min.z]
     hi = [part.bbox.max.x, part.bbox.max.y, part.bbox.max.z]
     if part.holes:
-        h = max(part.holes, key=lambda x: (x.diameter_mm, x.id))
+        h = max(part.holes, key=lambda x: (x.diameter_mm, id_key(x.id)))
         d = [abs(h.axis.direction.x), abs(h.axis.direction.y), abs(h.axis.direction.z)]
         axis = d.index(min(d))
         return axis, [h.axis.origin.x, h.axis.origin.y, h.axis.origin.z][axis]
@@ -262,7 +263,7 @@ def selected_contacts(report: Report) -> list[Contact]:
     if report.assembly is None:
         return []
     real = [c for c in report.assembly.contacts if c.kind in ("planar_face", "cylindrical_fit")]
-    real.sort(key=lambda c: (-(c.contact_area_mm2 or 0.0), c.id))
+    real.sort(key=lambda c: (-(c.contact_area_mm2 or 0.0), id_key(c.id)))
     return real[:MAX_CONTACTS]
 
 

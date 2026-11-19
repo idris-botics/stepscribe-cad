@@ -8,6 +8,7 @@ import math
 from dataclasses import dataclass
 
 from stepscribe import config
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Part
 
 
@@ -39,7 +40,7 @@ def importance(part: Part) -> float:
 
 def rank_parts(parts: list[Part]) -> list[Part]:
     """Parts by descending importance; ties by ID for determinism."""
-    return sorted(parts, key=lambda p: (-importance(p), p.id))
+    return sorted(parts, key=lambda p: (-importance(p), id_key(p.id)))
 
 
 @dataclass

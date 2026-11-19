@@ -17,6 +17,7 @@ import numpy as np
 
 from stepscribe.describe.phrases import fmt
 from stepscribe.features.hole_standards import load_table
+from stepscribe.ids import id_key
 from stepscribe.models.schema import (
     KinematicModel,
     Part,
@@ -256,7 +257,9 @@ def sharp_corners(part: Part, geom, label: str, load_bearing: bool) -> list[Weak
     proc, why = top_process(part)
     bend = part.shape_class.label in BRACKETS
     longest = max(e.length for e in edges)
-    ids = sorted({aag.attrs[e.a].id for e in edges} | {aag.attrs[e.b].id for e in edges})
+    ids = sorted(
+        {aag.attrs[e.a].id for e in edges} | {aag.attrs[e.b].id for e in edges}, key=id_key
+    )
     plastic = proc in PLASTIC
     cat = "unfilleted_bend" if (bend and plastic) else "sharp_internal_corner"
     where = "at the bend" if bend else "at the base of a rib"

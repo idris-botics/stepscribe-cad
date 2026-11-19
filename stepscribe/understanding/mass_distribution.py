@@ -18,6 +18,7 @@ from stepscribe.describe.phrases import fmt
 from stepscribe.geometry.density_range import HOLLOW_SENTENCE
 from stepscribe.geometry.designer_mass import DENSITY_DERIVED
 from stepscribe.geometry.designer_mass import LABEL as DESIGNER_LABEL
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Instance, Part, Report
 from stepscribe.understanding.process import complex_geometry_reason
 from stepscribe.understanding.rigid_body import (
@@ -151,7 +152,7 @@ def payload_from_context(ctx: dict[str, Any]) -> tuple[Payload | None, str | Non
 def step_material_ids(report: Report) -> list[str]:
     """Parts whose mass uses the material the STEP file states: unverified, CAD tools often assign a default
     material to every part."""
-    return sorted(p.id for p in report.parts if p.mass.material_source == "step_file")
+    return sorted((p.id for p in report.parts if p.mass.material_source == "step_file"), key=id_key)
 
 
 def _part_range_field(part: Part) -> dict[str, Any]:
@@ -260,7 +261,9 @@ def mass_distribution(report: Report) -> dict[str, Any]:
     )
     if given:
         out["mass_from_designer"] = given
-    guessed = sorted(p.id for p in report.parts if p.mass.material_source == "name_guess")
+    guessed = sorted(
+        (p.id for p in report.parts if p.mass.material_source == "name_guess"), key=id_key
+    )
     if guessed:
         out["density_guessed_from_name"] = guessed
     return out

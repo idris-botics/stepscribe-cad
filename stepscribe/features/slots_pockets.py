@@ -17,6 +17,7 @@ from stepscribe.geometry.occ_utils import canonical_dir, outward_normal, to_np, 
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.properties import vec3
 from stepscribe.geometry.surfaces import cylinder_params, plane_normal_origin
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Hole, Pocket, Slot
 
 
@@ -127,7 +128,7 @@ def _make_slot(part: PartGeom, a: BoreFace, b: BoreFace, d: np.ndarray) -> Slot 
         is_through=through,
         axis_dir=vec3(sep / dist),
         center=vec3(mid),
-        face_ids=sorted([part.table.faces[a.idx].id, part.table.faces[b.idx].id]),
+        face_ids=sorted([part.table.faces[a.idx].id, part.table.faces[b.idx].id], key=id_key),
     )
 
 

@@ -28,6 +28,7 @@ from stepscribe.analysis import (
 from stepscribe.features.holes import assemble_bores
 from stepscribe.geometry.occ_utils import unique_subshapes
 from stepscribe.geometry.part_geom import PartGeom
+from stepscribe.ids import id_key
 from stepscribe.io.step_apply import step_data
 from stepscribe.io.step_reader import StepModel, StepReadError, read_step
 from stepscribe.models.schema import SCHEMA_VERSION, Meta, Part, Report, SourceFile
@@ -343,7 +344,7 @@ def analyze_full(
         parts.append(ap)
         proto_parts.setdefault(key, []).append(ap)
     assign_part_ids([ap.part for ap in parts])
-    parts.sort(key=lambda ap: ap.part.id)
+    parts.sort(key=lambda ap: id_key(ap.part.id))
     known = {ap.part.name for ap in parts}
     for name in opts.extra.get("part_masses", {}):
         if name not in known:
@@ -426,7 +427,7 @@ def restore_analysis(
             ap = AnalyzedPart(by_name[name].pop(0), PartGeom(name, shape))
             parts.append(ap)
             proto_parts.setdefault(key, []).append(ap)
-    parts.sort(key=lambda ap: ap.part.id)
+    parts.sort(key=lambda ap: id_key(ap.part.id))
     return Analysis(
         report, model, parts, {k: [ap.part.id for ap in v] for k, v in proto_parts.items()}
     )
