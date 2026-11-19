@@ -88,6 +88,49 @@ def test_diff_reports_changes(step_files) -> None:  # type: ignore[no-untyped-de
     assert "Removed part tube" in changed and "Added part bolt_circle" in changed
 
 
+def test_diff_sees_a_moved_hole(step_files) -> None:  # type: ignore[no-untyped-def]
+    a, b = str(step_files["diff_v1"]), str(step_files["diff_v2"])
+    analysed(step_files["diff_v1"], step_files["diff_v2"])
+    text = tools.diff(a, b)
+    assert "Plate" in text and "hole" in text and "moved" in text and "30.0" in text
+    assert "geometry changed" not in text  # the hole is named, so the fallback line is not needed
+    assert "Motor" not in text  # nothing happened to the motor
+
+
+def test_diff_sees_a_moved_instance(step_files) -> None:  # type: ignore[no-untyped-def]
+    analysed(step_files["diff_v1"], step_files["diff_v3"])
+    text = tools.diff(str(step_files["diff_v1"]), str(step_files["diff_v3"]))
+    assert "Motor" in text and "moved 200.0 mm" in text
+    assert "Plate" not in text.replace("Plate.", "")  # only the touch line may name the plate
+    assert "Motor no longer touches Plate." in text
+
+
+def test_diff_of_a_file_with_itself(step_files) -> None:  # type: ignore[no-untyped-def]
+    analysed(step_files["diff_v1"])
+    path = str(step_files["diff_v1"])
+    assert (
+        tools.diff(path, path) == "No differences found in parts, positions, quantities or joints."
+    )
+
+
+_IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+
+def test_diff_names_a_turned_instance(step_files) -> None:  # type: ignore[no-untyped-def]
+    """The rotation matrix is compared, not only the position."""
+    from stepscribe.mcp.tools import _instance_changes, get_analysis
+
+    analysed(step_files["rotated_assembly"])
+    report = get_analysis(str(step_files["rotated_assembly"])).report
+    assert report.assembly
+    turned = report.model_copy(deep=True)
+    quarter = next(i for i in turned.assembly.instances if i.rotation_matrix != _IDENTITY)  # type: ignore[union-attr]
+    quarter.rotation_matrix = [list(row) for row in _IDENTITY]
+    lines = _instance_changes(report, turned)
+    assert len(lines) == 1 and "rotated" in lines[0] and "moved" not in lines[0]
+    assert _instance_changes(report, report) == []
+
+
 def test_results_are_cached_by_file_hash(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     src = step_files["cube_10"]
     copy = tmp_path / "copy.step"
