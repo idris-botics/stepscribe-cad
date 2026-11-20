@@ -77,6 +77,7 @@ class JointSpec:
     child: str
     origin_mm: np.ndarray  # a point on the axis, in the file's pose
     axis: np.ndarray  # the positive direction, unit length
+    closes_loop: bool = False  # a joint into a link that already has a parent: not part of the tree
 
 
 @dataclass(frozen=True)
@@ -99,9 +100,27 @@ class JointLoad:
 def _descendants(joints: list[JointSpec], root: str) -> list[str]:
     seen = [root]
     for j in joints:  # joints are ordered from the ground outward
+        if j.closes_loop:
+            continue  # a loop-closing joint does not hang anything below it
         if j.parent in seen and j.child not in seen:
             seen.append(j.child)
     return seen
+
+
+def _links_in_a_loop(joints: list[JointSpec]) -> set[str]:
+    """The links of every closed loop: the child of each loop-closing joint, and the links on the two paths
+    from that child and from its parent back to the base (through the joints that are not closing)."""
+    parent_of = {j.child: j.parent for j in joints if not j.closes_loop}
+    found: set[str] = set()
+    for j in joints:
+        if not j.closes_loop:
+            continue
+        for start in (j.child, j.parent):
+            link: str | None = start
+            while link is not None and link not in found:
+                found.add(link)
+                link = parent_of.get(link)
+    return found
 
 
 def holding_loads(
@@ -119,9 +138,18 @@ def holding_loads(
     """
     gravity = -np.asarray(up, dtype=float) / np.linalg.norm(up) * G
     chain = all(joints[i].child == joints[i + 1].parent for i in range(len(joints) - 1))
+    in_loop = _links_in_a_loop(joints)
     out: list[JointLoad] = []
     for j in joints:
         unit = "N" if j.kind == "prismatic" else "N*m"
+        if j.closes_loop or j.child in in_loop:
+            # the load in a closed loop depends on the forces the loop carries: a tree sum would be wrong
+            out.append(
+                JointLoad(
+                    j.id, j.kind, None, unit, "not computed: the joint is part of a closed loop"
+                )
+            )
+            continue
         if j.kind not in ("revolute", "prismatic"):
             out.append(JointLoad(j.id, j.kind, None, unit, f"not computed: {j.kind} joint"))
             continue
