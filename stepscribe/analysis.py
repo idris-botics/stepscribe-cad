@@ -49,6 +49,7 @@ from stepscribe.models.schema import (
     ShapeClass,
     Slot,
 )
+from stepscribe.semantics.names import hint_name
 
 T = TypeVar("T")
 
@@ -140,7 +141,13 @@ def analyze_geom(
             density = guess[0]
         else:
             w.append(f"material '{material}' is not a known keyword; mass left unknown")
-    mass = mass_properties(shape, geom.name, density, material, allow_name_guess=not material)
+    mass = mass_properties(
+        shape,
+        hint_name(geom.name, source_file),
+        density,
+        material,
+        allow_name_guess=not material,
+    )
     if (
         mass.mass_g is not None
     ):  # a range only where the density is an assumption (density_range.py)
