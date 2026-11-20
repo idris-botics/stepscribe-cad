@@ -10,7 +10,7 @@ A role supported only by the part's name is capped, and close top-two roles are 
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -67,6 +67,8 @@ class Scorer:
 
     scores: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     evidence: dict[str, list[Evidence]] = field(default_factory=lambda: defaultdict(list))
+    # roles that only the instance's own name suggests (the part's name does not): not said of a shared part
+    instance_name_roles: set[str] = field(default_factory=set)
 
     def add(self, roles: dict[str, float], code: str, refs: list[str], text: str) -> None:
         """Add evidence; the same code for the same role counts once (its refs are merged)."""
@@ -417,6 +419,7 @@ def score_instances(
         for i in ctx.insts
     }
     for iid, nm in names.items():
+        from_the_part = name_role_hits([nm[1]], c)  # what the part's own name says
         for role, word in name_role_hits(nm, c).items():
             scorers[iid].add(
                 {role: c["name_weight"]},
@@ -424,6 +427,8 @@ def score_instances(
                 [iid],
                 f"from the name: '{nm[0]}' contains '{word}'",
             )
+            if role not in from_the_part:
+                scorers[iid].instance_name_roles.add(role)
     return scorers
 
 
@@ -497,9 +502,18 @@ def assign_roles(
     scorers = score_instances(analysis, model, ctx)
     _neighbours_of_confirmed(scorers, ctx, confirmed or {})
     best: dict[str, dict[str, tuple[float, list[Evidence]]]] = defaultdict(dict)
+    uses = Counter(i.part_id for i in ctx.insts)
+    parts_by_id = {ap.part.id: ap.part for ap in analysis.parts}
     for inst in ctx.insts:
         s = scorers[inst.id]
+        shared = uses[inst.part_id] > 1 or parts_by_id[inst.part_id].hardware_guess is not None
         for role, score in s.scores.items():
+            if (
+                shared
+                and role in s.instance_name_roles
+                and all(e.code.startswith("name:") for e in s.evidence[role])
+            ):
+                continue  # one instance's own name is no reason to give the role to a part used elsewhere too
             cur = best[inst.part_id].get(role)
             if cur is None or score > cur[0]:
                 best[inst.part_id][role] = (score, s.evidence[role])
