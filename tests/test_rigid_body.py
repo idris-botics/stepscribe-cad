@@ -224,3 +224,58 @@ def test_a_payload_without_a_single_chain_is_refused() -> None:
     links["L3"] = Body(500.0, np.array([600.0, 0.0, 0.0]), np.zeros((3, 3)))
     out = holding_loads(joints, links, UP, Payload(0.5, np.zeros(3)))
     assert all(j.value is None and "payload" in j.reason for j in out)
+
+
+# ------------------------------------------------------------------ T002: a joint in a closed loop has no holding load
+LOOP_REASON = "not computed: the joint is part of a closed loop"
+
+
+def _four_bar_specs() -> tuple[list[JointSpec], dict[str, Body | str]]:
+    z = np.array([0.0, 0.0, 1.0])
+    o = np.zeros(3)
+    joints = [
+        JointSpec("KJ1", "revolute", "L0", "L1", o, z),
+        JointSpec("KJ2", "revolute", "L0", "L2", o, z),
+        JointSpec("KJ3", "revolute", "L1", "L3", o, z),
+        JointSpec("KJ4", "revolute", "L2", "L3", o, z, closes_loop=True),
+    ]
+    body = Body(1000.0, np.array([100.0, 0.0, 0.0]), np.zeros((3, 3)))
+    links: dict[str, Body | str] = {"L0": "not computed: base", "L1": body, "L2": body, "L3": body}
+    return joints, links
+
+
+def test_loop_joints_have_no_value() -> None:
+    joints, links = _four_bar_specs()
+    up = np.array([0.0, 1.0, 0.0])
+    loads = {h.joint: h for h in holding_loads(joints, links, up)}
+    for jid in ("KJ1", "KJ2", "KJ3", "KJ4"):
+        assert loads[jid].value is None and loads[jid].reason == LOOP_REASON, jid
+
+
+def test_open_branch_beside_a_loop_keeps_its_value() -> None:
+    joints, links = _four_bar_specs()
+    joints.append(JointSpec("KJ5", "revolute", "L0", "L4", np.zeros(3), np.array([0.0, 0.0, 1.0])))
+    links["L4"] = Body(1000.0, np.array([100.0, 0.0, 0.0]), np.zeros((3, 3)))
+    loads = {h.joint: h for h in holding_loads(joints, links, np.array([0.0, 1.0, 0.0]))}
+    assert loads["KJ5"].value is not None and loads["KJ5"].reason is None
+    assert loads["KJ1"].value is None  # the loop is still refused
+
+
+def test_an_open_chain_is_computed_as_before() -> None:
+    joints, links = planar_arm()
+    assert all(h.value is not None for h in holding_loads(joints, links, UP))
+
+
+def test_fixture_four_bar_has_no_numbers(step_files) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.analysis import AnalyzeOptions
+    from stepscribe.api import analyze_full
+    from stepscribe.pack.robot import build_robot
+
+    report = analyze_full(
+        step_files["four_bar_linkage"], AnalyzeOptions(no_timestamp=True, material="alu", up="+Y")
+    ).report
+    robot = build_robot(report)
+    assert robot is not None
+    rows = robot["static_holding_loads"]["joints"]
+    assert rows and all(r["value"] is None and "value_range" not in r for r in rows)
+    assert all(r["reason"] == LOOP_REASON for r in rows)

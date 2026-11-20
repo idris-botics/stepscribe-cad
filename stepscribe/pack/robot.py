@@ -246,9 +246,11 @@ def build_robot(report: Report, payload: Payload | None = None) -> dict[str, Any
     origins, dh_rows = joint_frames(movers, base, _up(asm.up_axis))
     joints: list[dict[str, Any]] = []
     prev_origin_of_link: dict[str, np.ndarray] = {}
+    hangs_from_a_joint = {base}  # a joint into a link that already has a parent closes a loop
     for k, j in enumerate(movers):
         o = origins[k]
         parent_o = prev_origin_of_link.get(j.parent_link, np.zeros(3))
+        closes_loop = j.child_link in hangs_from_a_joint
         joints.append(
             {
                 "id": j.id,
@@ -266,12 +268,24 @@ def build_robot(report: Report, payload: Payload | None = None) -> dict[str, Any
                 "declared_by_designer": j.declared_by_designer,
                 "confidence": j.confidence,
                 "evidence": [e.text for e in j.evidence],
+                **({"closes_loop": True} if closes_loop else {}),  # absent for an open chain
             }
         )
-        prev_origin_of_link[j.child_link] = o
+        if not closes_loop:  # the first joint into a link is its parent in the tree
+            hangs_from_a_joint.add(j.child_link)
+            prev_origin_of_link[j.child_link] = o
+    loops = [j["id"] for j in joints if j.get("closes_loop")]
 
     specs = [
-        JointSpec(j["id"], j["type"], j["parent"], j["child"], j["origin_mm"], j["axis"])
+        JointSpec(
+            j["id"],
+            j["type"],
+            j["parent"],
+            j["child"],
+            j["origin_mm"],
+            j["axis"],
+            j.get("closes_loop", False),
+        )
         for j in joints
     ]
     bodies = {g.id: link_body(report, g.instance_ids, reliable=True) for g in kin.links}
@@ -361,6 +375,11 @@ def build_robot(report: Report, payload: Payload | None = None) -> dict[str, Any
             "These bodies have complex or free-form geometry, so their volume may not be that of a real "
             "solid and their mass is doubtful: " + ", ".join(sorted(set(complex_bodies)))
         )
+    if loops:
+        warnings.append(
+            f"{len(loops)} joint(s) close a loop and are not in robot.urdf (a URDF is one tree): "
+            f"{', '.join(loops)}. Add them in your simulator as a constraint."
+        )
     single = [j["id"] for j in joints if not j["declared_by_designer"] and j["confidence"] < 0.6]
     if single:
         warnings.append(
@@ -397,6 +416,8 @@ def build_robot(report: Report, payload: Payload | None = None) -> dict[str, Any
         },
         "warnings": warnings,
     }
+    if loops:  # absent for an open chain, so the file of every open-chain model is unchanged
+        data["loop_closures"] = loops
     return _round(data)  # type: ignore[no-any-return]
 
 
@@ -408,6 +429,8 @@ def reached_links(robot: dict[str, Any]) -> set[str]:
     while grew:
         grew = False
         for j in robot["joints"]:
+            if j.get("closes_loop"):
+                continue  # a loop-closing joint is not part of the tree
             if j["parent"] in reached and j["child"] not in reached:
                 reached.add(j["child"])
                 grew = True
@@ -415,9 +438,9 @@ def reached_links(robot: dict[str, Any]) -> set[str]:
 
 
 def joints_in_tree(robot: dict[str, Any]) -> list[dict[str, Any]]:
-    """The joints a URDF can hold: those whose parent link is reached from the base."""
+    """The joints a URDF can hold: those whose parent link is reached from the base, and that do not close a loop."""
     reached = reached_links(robot)
-    return [j for j in robot["joints"] if j["parent"] in reached]
+    return [j for j in robot["joints"] if j["parent"] in reached and not j.get("closes_loop")]
 
 
 def unconnected_group_ids(robot: dict[str, Any]) -> list[str]:
