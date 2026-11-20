@@ -74,10 +74,14 @@ def step_material(raw: RawMaterial | None) -> StepMaterial | None:
 
 
 def designer_gave_material(geom_name: str, opts: AnalyzeOptions) -> bool:
+    from stepscribe.analysis import base_name
+
+    given = opts.extra.get("part_materials", {})
     return bool(
         opts.density is not None
         or opts.material
-        or opts.extra.get("part_materials", {}).get(geom_name)
+        or given.get(geom_name)
+        or given.get(base_name(geom_name))
     )
 
 

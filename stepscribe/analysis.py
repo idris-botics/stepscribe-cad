@@ -13,6 +13,7 @@ free), and the 60 % share absorbs the difference.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -76,6 +77,14 @@ class AnalyzeOptions:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+_BODY_SUFFIX = re.compile(r"_body\d+$")
+
+
+def base_name(name: str) -> str:
+    """The name of the part a body came from: ``plate_body2`` is a body of ``plate`` (see :func:`split_bodies`)."""
+    return _BODY_SUFFIX.sub("", name)
+
+
 def split_bodies(name: str, shape: TopoDS_Shape) -> list[tuple[str, TopoDS_Shape]]:
     """One part per solid; several solids become ``<name>_body<n>`` (stable order)."""
     solids = unique_subshapes(shape, TopAbs_SOLID)
@@ -133,7 +142,9 @@ def analyze_geom(
     solid = is_valid_solid(shape)
     if not solid:
         w.append("shape is not a valid closed solid; results may be unreliable")
-    material = opts.extra.get("part_materials", {}).get(geom.name) or opts.material
+    given = opts.extra.get("part_materials", {})
+    # the body's own name first, then the part it came from: a material given for a part applies to every body
+    material = given.get(geom.name) or given.get(base_name(geom.name)) or opts.material
     density = opts.density
     if density is None and material:
         guess = guess_density(material)
