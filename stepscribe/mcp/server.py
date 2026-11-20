@@ -190,12 +190,29 @@ def enable_crash_log() -> Path:
     return path
 
 
+def keep_native_messages_off_the_wire() -> None:
+    """Stop OpenCASCADE from printing its own messages to the process's standard output.
+
+    A file it cannot read makes OpenCASCADE print ``**** ERR StepFile : ...`` with ``std::cout``. The server speaks
+    JSON-RPC on standard output, and the transport moves descriptor 1 aside while it serves, but on Windows the
+    OpenCASCADE wheel has its own C runtime that keeps writing to the original handle, so that line landed in the
+    middle of the protocol stream. The reader raises its own error for such a file; the native text adds nothing.
+    """
+    try:
+        from OCP.Message import Message, Message_PrinterOStream
+
+        Message.DefaultMessenger_s().RemovePrinters(Message_PrinterOStream.get_type_descriptor_s())
+    except Exception:  # noqa: BLE001 - a different OpenCASCADE binding must not stop the server from starting
+        pass
+
+
 def main() -> None:
     """Run the server over stdio."""
     from stepscribe import procutil
 
     enable_crash_log()  # first, so a crash in anything below leaves a trace
     procutil.install_cleanup()
+    keep_native_messages_off_the_wire()
     build_server().run()
 
 
