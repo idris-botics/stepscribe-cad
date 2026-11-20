@@ -190,8 +190,21 @@ def _run(
 
 def _summary(results: list[dict[str, Any]]) -> None:
     table = Table(title="stepscribe summary")
-    for col in ("file", "parts", "holes", "joints", "relations", "mass g", "warnings", "status"):
-        table.add_column(col)
+    columns = (
+        "file",
+        "parts",
+        "holes",
+        "fastener joints",
+        "moving joints",
+        "relations",
+        "mass g",
+        "warnings",
+        "status",
+    )
+    for col in columns:
+        table.add_column(
+            col, overflow="fold"
+        )  # a narrow terminal wraps a name instead of cutting it off
     for r in results:
         status = r["status"] if r["status"] == "ok" else f"[red]{r['status']}[/red]"
         table.add_row(
@@ -199,12 +212,17 @@ def _summary(results: list[dict[str, Any]]) -> None:
             str(r["parts"]),
             str(r["holes"]),
             str(r["joints"]),
+            str(r.get("moving_joints", 0)),
             str(r["relations"]),
             "-" if r["mass_g"] is None else str(r["mass_g"]),
             str(r["warnings"]),
             status,
         )
     console.print(table)
+    if any(r["status"] == "ok" for r in results) and all(r["mass_g"] is None for r in results):
+        console.print(
+            "mass unknown: pass --material (for example --material alu) or set material: in design_context.yaml"
+        )
     for r in results:
         for e in r["errors"]:
             console.print(f"[red]{Path(r['file']).name}:[/red] {e}")

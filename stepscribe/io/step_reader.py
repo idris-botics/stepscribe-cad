@@ -354,6 +354,8 @@ def read_step(path: str | Path) -> StepModel:
     p = Path(path)
     if not p.is_file():
         raise StepReadError(f"file not found: {p}")
+    if p.stat().st_size == 0:
+        raise StepReadError("the file is empty")  # the command line puts the file name in front
     app = XCAFApp_Application.GetApplication_s()
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-CAF"))
     app.InitDocument(doc)
