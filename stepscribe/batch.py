@@ -76,6 +76,14 @@ def options_from_dict(d: dict[str, Any]) -> AnalyzeOptions:
     return AnalyzeOptions(**d)
 
 
+def _moving_joints(report: Any) -> int:
+    """Revolute and prismatic joints of the kinematic model (0 when there is no understanding)."""
+    u = report.understanding
+    if u is None:
+        return 0
+    return sum(1 for j in u.kinematics.joints if j.kind in ("revolute", "prismatic"))
+
+
 def _summarise(
     path: str, report: Any, status: str, pack_dir: str | None, seconds: float
 ) -> dict[str, Any]:
@@ -89,6 +97,7 @@ def _summarise(
         "parts": len(report.parts),
         "holes": sum(len(p.holes) for p in report.parts),
         "joints": len(a.fasteners) if a else 0,
+        "moving_joints": _moving_joints(report),
         "relations": len(a.relations) if a else 0,
         "mass_g": None if mass is None else round(mass, 2),
         "warnings": len(report.warnings) + sum(len(p.warnings) for p in report.parts),
