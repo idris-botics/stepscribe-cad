@@ -87,6 +87,9 @@ def export_key(
         h.update(cache.file_digest(context_file).encode())
     h.update(json.dumps(params, sort_keys=True).encode())
     h.update(f"{__version__}|{SCHEMA_VERSION}".encode())
+    h.update(
+        cache.knowledge_digest().encode()
+    )  # an edited knowledge table is never answered with an old export
     return h.hexdigest()
 
 
@@ -183,10 +186,12 @@ def export(
     image_set: str = "basic",
     image_max_side: int = 1200,
     out_name: str | None = None,
+    use_cache: bool = True,
 ) -> ExportResult:
     """Analyse *path* (unless the export is already on disk) and write the export folder.
 
     *out_name* replaces the file name in the folder and file names (for inputs that share a name).
+    With *use_cache* False an export that is already on disk is not reused: it is made again.
     """
     p = Path(path)
     params = _params(
@@ -211,7 +216,7 @@ def export(
     folder = root / f"{name}_stepscribe"
     key = export_key(p, opts, context_file, params)
     stamp = _read_stamp(folder)
-    if stamp and stamp.get("key") == key:
+    if use_cache and stamp and stamp.get("key") == key:
         result = ExportResult(**stamp["result"])
         result.cached = True
         return result
