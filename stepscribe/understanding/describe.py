@@ -25,6 +25,26 @@ def _role_text(label: str) -> str:
     return label.replace("_", " ")
 
 
+# one phrase per process key, for "Likely made by ..." ("purchased" is said another way: see process_line)
+PROCESS_PHRASES = {
+    "sheet_metal": "sheet metal bending",
+    "laser_or_waterjet": "laser or waterjet cutting",
+    "cnc_turned": "turning (on a lathe, or cut from bar)",
+    "cnc_milled": "CNC milling",
+    "injection_molded": "injection moulding",
+    "fdm_3d_printed": "FDM 3D printing",
+    "sla_or_sls_printed": "SLA or SLS 3D printing",
+    "extruded_profile": "extrusion",
+}
+
+
+def process_line(label: str, src: str) -> str:
+    """The sentence about how a part is made; a bought part is "bought, not made"."""
+    if label == "purchased":
+        return f"Likely bought, not made ({src})."
+    return f"Likely made by {PROCESS_PHRASES.get(label, _role_text(label))} ({src})."
+
+
 def from_name_only(role) -> bool:  # type: ignore[no-untyped-def]
     """True when every piece of evidence for a role is the part's name: the role is then said to be from the name."""
     return bool(role.evidence) and all(e.code.startswith("name:") for e in role.evidence)
@@ -53,7 +73,7 @@ def understanding_sentences(part: Part) -> list[str]:
         p = u.process.ranked[0]
         src = "given by the designer" if u.process.source == "user" else f"{p.confidence:.2f}"
         if u.process.source == "user" or p.confidence >= 0.4:
-            out.append(f"Likely made by {_role_text(p.label)} ({src}).")
+            out.append(process_line(p.label, src))
     if u.structural_features:
         counts = Counter(f.kind for f in u.structural_features)
         out.append(
