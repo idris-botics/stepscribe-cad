@@ -16,6 +16,7 @@ from stepscribe.describe.phrases import fmt
 from stepscribe.features.hole_standards import load_table
 from stepscribe.geometry.occ_utils import Vec, canonical_dir
 from stepscribe.geometry.properties import vec3
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Axis, FastenerJoint, Hole
 
 HOLE_GAP_MAX = 0.5  # mm between consecutive holes in one stack
@@ -81,7 +82,7 @@ def _chains(group: list[GlobalHole]) -> list[list[GlobalHole]]:
         gh.t0, gh.t1 = (t_entry, t_entry + depth) if along > 0 else (t_entry - depth, t_entry)
     chains: list[list[GlobalHole]] = []
     end = -math.inf
-    for gh in sorted(group, key=lambda g: (g.t0, g.inst.id)):
+    for gh in sorted(group, key=lambda g: (g.t0, id_key(g.inst.id))):
         if chains and gh.t0 - end <= HOLE_GAP_MAX:
             chains[-1].append(gh)
         else:

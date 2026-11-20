@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from stepscribe.describe.phrases import fmt
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Cutout, Part, Report
 
 KINDS = ("board", "connector", "switch", "button", "display", "other")
@@ -302,7 +303,7 @@ def _find_recess(inside: str | None, report: Report) -> tuple[Recess | None, str
     best = [r for r in (_recess_of(p) for p in report.parts) if r is not None]
     if not best:
         return None, "no part has a recess with a measured depth"
-    top = max(best, key=lambda r: (r.cutout.levels[0].area_mm2, r.part.id))
+    top = max(best, key=lambda r: (r.cutout.levels[0].area_mm2, id_key(r.part.id)))
     return top, f"the largest recess, {top.cutout.id} of {top.part.id}"
 
 

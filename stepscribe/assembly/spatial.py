@@ -9,6 +9,7 @@ import numpy as np
 from stepscribe.assembly.tree import InstanceData
 from stepscribe.describe.phrases import fmt
 from stepscribe.geometry.occ_utils import Vec
+from stepscribe.ids import id_key
 from stepscribe.models.schema import BBox, Contact, SpatialFact
 
 MAX_FACTS_PER_INSTANCE = 5
@@ -124,7 +125,7 @@ def spatial_facts(
     centre = 0.5 * (g_lo + g_hi)
     by_id = {i.id: i for i in instances}
     neighbours: dict[str, list[str]] = {i.id: [] for i in instances}
-    for c in sorted(contacts, key=lambda c: (c.min_distance_mm, c.id)):
+    for c in sorted(contacts, key=lambda c: (c.min_distance_mm, id_key(c.id))):
         neighbours[c.instance_a].append(c.instance_b)
         neighbours[c.instance_b].append(c.instance_a)
     facts: list[SpatialFact] = []

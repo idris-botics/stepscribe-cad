@@ -31,6 +31,7 @@ from stepscribe.geometry.occ_utils import (
 )
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.surfaces import cone_params, cylinder_params, plane_normal_origin
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Part
 
 MAX_LOOP_SEGMENTS = 40
@@ -340,7 +341,9 @@ def face_inventory(part: Part, geom: PartGeom) -> list[str]:
         d = p - corner
         return f"({', '.join(fmt(float(np.dot(d, a)), 2) for a in axes)})"
 
-    faces = sorted(geom.table.faces, key=lambda f: (-round(f.area, 3), f.id))[:MAX_FACES_LISTED]
+    faces = sorted(geom.table.faces, key=lambda f: (-round(f.area, 3), id_key(f.id)))[
+        :MAX_FACES_LISTED
+    ]
     rows = []
     for f in faces:
         if f.kind == "plane":

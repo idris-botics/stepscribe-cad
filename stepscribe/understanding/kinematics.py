@@ -26,6 +26,7 @@ from stepscribe.describe.phrases import fmt
 from stepscribe.features.hole_standards import load_table
 from stepscribe.geometry.occ_utils import Vec, canonical_dir
 from stepscribe.geometry.properties import vec3
+from stepscribe.ids import id_key
 from stepscribe.models.schema import (
     AssemblyInfo,
     Axis,
@@ -148,7 +149,7 @@ def cylinder_pairs(
                         overlap,
                     )
                 )
-    out.sort(key=lambda p: (-p.overlap, p.shaft.id, p.bore.id))
+    out.sort(key=lambda p: (-p.overlap, id_key(p.shaft.id), id_key(p.bore.id)))
     return out
 
 
@@ -1072,17 +1073,19 @@ def _order_links(
     q = deque([ground])
     while q:
         cur = q.popleft()
-        for n in sorted(set(adj[cur]), key=lambda x: min(i.id for i in links[x])):
+        for n in sorted(set(adj[cur]), key=lambda x: min((i.id for i in links[x]), key=id_key)):
             if n not in seen:
                 seen.add(n)
                 order.append(n)
                 q.append(n)
-    rest = sorted((k for k in links if k not in seen), key=lambda k: min(i.id for i in links[k]))
+    rest = sorted(
+        (k for k in links if k not in seen), key=lambda k: min((i.id for i in links[k]), key=id_key)
+    )
     return order + rest
 
 
 def _group_note(members: list[InstanceData], groups: NameGroups) -> str:
-    names = sorted({groups.group_of[m.id] for m in members if m.id in groups.group_of})
+    names = sorted({groups.group_of[m.id] for m in members if m.id in groups.group_of}, key=id_key)
     return f" [name pattern {', '.join(names)}]" if names else ""
 
 
@@ -1177,7 +1180,7 @@ def _loops(
     for comp in comps:
         js = [j for j in joints if j.parent_link in comp and j.child_link in comp]
         if len(js) >= len(comp):  # edges >= nodes: at least one cycle
-            inst = sorted({m.id for ln in comp for m in links[reverse[ln]]})
+            inst = sorted({m.id for ln in comp for m in links[reverse[ln]]}, key=id_key)
             out.append(
                 Mechanism(
                     id="",

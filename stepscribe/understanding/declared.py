@@ -27,6 +27,7 @@ import numpy as np
 
 from stepscribe.describe.phrases import fmt
 from stepscribe.geometry.properties import vec3
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Axis, Evidence, KinematicModel, KinJoint
 
 if TYPE_CHECKING:
@@ -277,7 +278,7 @@ def _set_base(model: KinematicModel, base: str, label: str) -> None:
     for j in model.joints:
         if depth.get(j.parent_link, 99) > depth.get(j.child_link, 99):
             j.parent_link, j.child_link = j.child_link, j.parent_link
-    model.joints.sort(key=lambda j: (depth.get(j.parent_link, 99), j.id))
+    model.joints.sort(key=lambda j: (depth.get(j.parent_link, 99), id_key(j.id)))
 
 
 def apply_declared(
