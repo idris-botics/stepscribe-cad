@@ -130,3 +130,32 @@ def test_a_learned_role_model_adds_evidence_but_is_off_by_default(analyses) -> N
     assert any(e.code == "ml:fake" for e in roles["counterweight"].evidence)
     assign_roles(a, pipe.kin, pipe.ctx, None, {})  # back to rules only
     assert all(r.label != "counterweight" for r in part.understanding.roles)  # type: ignore[union-attr]
+
+
+# ------------------------------------------------------------------------------ T020: a role from one instance's name
+def _role_labels(analyses, part_name: str) -> list[str]:  # type: ignore[no-untyped-def]
+    report = analyses("mini_mobile_manipulator").report
+    part = next(p for p in report.parts if p.name == part_name)
+    assert part.understanding is not None
+    return [h.label for h in part.understanding.roles]
+
+
+def test_a_bearing_is_not_an_arm_link(analyses) -> None:  # type: ignore[no-untyped-def]
+    """Two of its six instances are called ElbowBearing and ShoulderBearing: those names say nothing about the part."""
+    assert "arm_link" not in _role_labels(analyses, "Bearing608")
+    assert "bearing" in _role_labels(analyses, "Bearing608")
+
+
+def test_a_single_use_part_keeps_its_name_role(analyses) -> None:  # type: ignore[no-untyped-def]
+    report = analyses("mini_mobile_manipulator").report
+    link = next(p for p in report.parts if p.name == "ArmLink2")
+    assert link.understanding is not None
+    arm = next(h for h in link.understanding.roles if h.label == "arm_link")
+    assert any(e.text.startswith("from the name:") for e in arm.evidence)
+
+
+def test_a_part_whose_own_name_says_it_keeps_the_role_when_shared(analyses) -> None:  # type: ignore[no-untyped-def]
+    assert "wheel" in _role_labels(
+        analyses, "Wheel"
+    )  # four instances, and the part is called Wheel
+    assert "shaft_axle" in _role_labels(analyses, "Axle")
