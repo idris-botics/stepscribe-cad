@@ -160,7 +160,7 @@ Pairs between parts within 2 mm: a groove or slot with something of the other pa
 - INS002 = PRT001: origin of the part's own frame at (0.00, 0.00, 5.00), rotated 0.0 deg about (0.000, 0.000, 1.000); world bounds min (-30.00, -30.00, 2.50) max (30.00, 30.00, 7.50)
 
 ### Part summaries (short)
-PRT001 `Plate`: Likely: plate (0.90), 60.0 × 60.0 × 5.0 mm, t = 5.0 mm. Material unknown. Features: 4 × Ø3.4 THRU, rectangular 40.0 × 40.0 (2 × 2) (P001). Likely: 4 × M3 clearance normal holes (Ø3.4 THRU) (0.90). Likely: base plate (0.57). Likely made by laser or waterjet (0.64). Symmetric: 3 mirror plane(s) and 4-fold rotational symmetry.
+PRT001 `Plate`: Likely: plate (0.90), 60.0 × 60.0 × 5.0 mm, t = 5.0 mm. Material unknown. Features: 4 × Ø3.4 THRU, rectangular 40.0 × 40.0 (2 × 2) (P001). Likely: 4 × M3 clearance normal holes (Ø3.4 THRU) (0.90). Likely: base plate (0.57). Likely made by laser or waterjet cutting (0.64). Symmetric: 3 mirror plane(s) and 4-fold rotational symmetry.
 
 
 ## Weak spots and stability

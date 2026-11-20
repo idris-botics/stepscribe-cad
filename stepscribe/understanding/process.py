@@ -43,6 +43,11 @@ def rules() -> dict[str, Any]:
     return load_table("process_rules.yaml")
 
 
+def _bought(part: Part) -> bool:
+    """A part recognised as hardware, even from its name alone: bought, not made, so no process is guessed."""
+    return part.likely_purchased_hardware or part.hardware_guess is not None
+
+
 @dataclass
 class Signal:
     """One fired signal: a name, how strongly it fired (0-1), the IDs involved and a sentence."""
@@ -175,6 +180,9 @@ def compute_signals(
             break
     axes = access_axes(part, aag)
     turned = "axisymmetric" in out
+    if turned and part.shape_class.label not in ("plate", "disc", "sheet_metal"):
+        # a round bar has a constant section too, but it is turned (or cut from bar), not laser cut from a sheet
+        out.pop("profile_extrusion", None)
     if not turned and len(axes) <= int(thr["access_axes_max"]) and part.topology.faces > 6:
         out["tool_accessible"] = Signal(
             "tool_accessible", 1.0, [], f"all features reachable from {len(axes)} direction(s)"
@@ -275,7 +283,7 @@ def compute_signals(
         out["extrusion_tag"] = Signal(
             "extrusion_tag", 1.0, [], "constant-section extrusion profile"
         )
-    if part.likely_purchased_hardware:
+    if _bought(part):
         out["hardware"] = Signal(
             "hardware", 1.0, [], f"recognised as hardware ({part.hardware_guess})"
         )
@@ -427,8 +435,16 @@ def infer_process(
             ranked=[Hypothesis(label="unknown", confidence=0.0, evidence=[ev])], source="inferred"
         )
     signals = compute_signals(part, aag, structural, sym, r)
-    hits = name_hits(part.name, r)
     k = float(r["confidence_k"])
+    if _bought(part) and "hardware" in signals:  # bought, not made: that is the whole answer
+        hw = signals["hardware"]
+        w = float(r["weights"]["purchased"]["hardware"])
+        ev = Evidence(code="signal:hardware", refs=hw.refs, weight=w, text=hw.text)
+        return ProcessGuess(
+            ranked=[Hypothesis(label="purchased", confidence=round(w / (w + k), 3), evidence=[ev])],
+            source="inferred",
+        )
+    hits = name_hits(part.name, r)
     ranked: list[Hypothesis] = []
     for proc in PROCESSES:
         w = r["weights"].get(proc, {})
@@ -459,7 +475,7 @@ def infer_process(
             proc == "fdm_3d_printed"
             and score <= 0
             and part.topology.faces > 12
-            and not part.likely_purchased_hardware
+            and not _bought(part)
         ):
             score = float(r["fallback_floor"])
             evidence.append(
