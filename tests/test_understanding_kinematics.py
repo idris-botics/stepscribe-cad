@@ -87,3 +87,22 @@ def test_understanding_is_attached_to_the_report(analyses) -> None:  # type: ign
     r = analyses("two_link_arm").report
     assert r.understanding is not None and r.understanding.kinematics.dof == 2
     assert all(p.understanding is not None for p in r.parts)
+
+
+# ------------------------------------------------------------------------------ T024: one answer to "is it a serial chain?"
+@pytest.mark.parametrize(
+    "name",
+    ["leadscrew_axis", "arm_6_axis", "two_link_arm", "mini_mobile_manipulator", "four_bar_linkage"],
+)
+def test_topology_and_dh_agree(analyses, name: str) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.pack.robot import build_robot
+
+    report = analyses(name).report
+    robot = build_robot(report)
+    assert robot is not None, name
+    kin = report.understanding.kinematics  # type: ignore[union-attr]
+    assert (kin.topology == "serial_chain") == robot["dh_style"]["serial_chain"], (
+        name,
+        kin.topology,
+        robot["dh_style"]["serial_chain"],
+    )
