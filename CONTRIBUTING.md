@@ -17,7 +17,7 @@ ruff check .
 mypy
 ```
 
-`python scripts/run_tests.py [pytest arguments]` runs pytest with one progress bar (percent, failures so far, time left) instead of dots. The full suite takes about 25 minutes. For a fast local run use `pytest -m "not slow"`: it skips the 40 slowest tests (listed in `tests/slow_tests.txt`, over half of a full run's time). CI and releases run everything; `tests/test_slow_list.py` fails if a listed test is renamed or removed.
+`python scripts/run_tests.py [pytest arguments]` runs pytest with one progress bar (percent, failures so far, time left) instead of dots. The full suite takes about 25 minutes. For a fast local run use `pytest -m "not slow"`: it skips the slowest tests (listed in `tests/slow_tests.txt`, over half of a full run's time). CI and releases run everything; `tests/test_slow_list.py` fails if a listed test is renamed or removed.
 
 The agent skill lives in `skills/stepscribe/`. After changing it run `python scripts/sync_skills.py` to update the copies in `plugins/` and `.github/skills/` and the skill zip (CI fails if they differ). `python scripts/check_release.py` checks that the package, plugin and marketplace share one version.
 

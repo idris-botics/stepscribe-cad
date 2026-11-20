@@ -1,3 +1,5 @@
+> Historical note for the 2.0.0 release; not current.
+
 # Release 2.0.0: preparation notes (nothing is bumped)
 
 The release is **2.0.0**. The bump goes in only on the final release PR (`release/v2` to `main`), together with

@@ -134,7 +134,7 @@ stepscribe mcp
 
 Tools: `start_analysis`, `get_job_status`, `export_pack` (for big assemblies that outlast a client's call timeout), `get_overview`, `get_part`, `list_holes`, `list_cutouts`, `get_relations`, `measure_distance`, `section`, `render_view`, `find_parts`, `get_shopping_list`, `diff`, `get_questions`, `submit_answer`. Pass the absolute path of a STEP file. Images come back as PNG content of at most 1200 px; results are cached by file hash.
 
-## What is in 2.0
+## What is in 2.x
 
 **The three layers.** Layer 1 *measures* (faces, holes, patterns, contacts), layer 2 *interprets* with fixed rules (shape classes, standard parts, joints, mechanisms; every "Likely:" statement carries a confidence and evidence IDs), and layer 3, judging the design, is done by your own AI outside this tool. Layers 1 and 2 run offline on your computer.
 
@@ -149,6 +149,8 @@ Tools: `start_analysis`, `get_job_status`, `export_pack` (for big assemblies tha
 **Load estimates (estimates only).** For a robot with known joints the pack includes the principal inertia of each part, link and the whole assembly, and a *static holding torque* per joint: gravity only, at the pose of the file, with an optional payload. It is not dynamic and not a motor selection. Mass and inertia are estimated from CAD volume and the material or density named for each part; they are not measured values. See [docs/mass_distribution.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/mass_distribution.md).
 
 **Speed depends on free memory.** Parts are analysed by a pool of worker processes. The pool size is the smaller of what the CPU allows and what the free memory allows (60 % of the free memory divided by an estimate per worker), so the same model can run faster on a machine with more free memory and slower when other programs hold it. When memory is the limit the progress line says: "Using N of M possible part workers because free memory (X GiB now) is the limit; closing other programs frees memory and speeds this up." The result does not depend on the pool size. `stepscribe export --timings` writes the time of each stage. No fixed speed-up is promised.
+
+**New in 2.1.** A mass you measured can replace the estimate (`parts: <name>: mass_g` in `design_context.yaml`). A part whose density is a guess carries a range instead of one number. `stepscribe compare-robot` sets our mass and inertia estimates beside the `<inertial>` values of an existing URDF, as ratios. The manufacturing process can be declared (`process:` in `design_context.yaml`, or `--process`), and it is then the first interview question. Coaxial bores that alternate between a minor and a major diameter are read as one modelled thread, with the evidence. The CHANGELOG lists every change.
 
 ## What is in a pack
 
