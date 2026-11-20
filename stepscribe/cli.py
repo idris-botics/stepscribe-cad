@@ -551,6 +551,13 @@ def export(
             help="Also write data/timings.json: time per stage and per part (not when the export is reused). Results are unchanged.",
         ),
     ] = False,
+    no_cache: Annotated[
+        bool,
+        typer.Option(
+            "--no-cache",
+            help="Do not reuse an earlier export of the same inputs: analyse again and write it again (the result is the same).",
+        ),
+    ] = False,
     jobs: Annotated[int, typer.Option(help="Parallel workers for folders.")] = 1,
     timeout_s: Annotated[
         int, typer.Option(help="Per-file timeout in seconds.")
@@ -591,6 +598,7 @@ def export(
         "context_file": str(context) if context else None,
         "budget_tokens": 0,
         "images": images_on,
+        "no_cache": no_cache,
         "export": {
             "small_budget_tokens": small_budget_tokens,
             "compact_budget_tokens": compact_budget_tokens,
@@ -607,8 +615,11 @@ def export(
     exported = [r for r in (load_result(r["pack"]) for r in results if r["pack"]) if r]
     if path.is_dir() and exported:
         console.print(f"Index written to {write_export_index(exported, out)}")
+    reused = {str(x["pack"]) for x in results if x.get("reused")}
     for r in exported:
-        console.print(f"Export written to {r.folder}" + (" (reused)" if r.cached else ""))
+        console.print(
+            f"Export written to {r.folder}" + (" (reused)" if str(r.folder) in reused else "")
+        )
     if any(r["status"] != "ok" for r in results):
         raise typer.Exit(1)
 

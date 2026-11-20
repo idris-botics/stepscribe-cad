@@ -252,3 +252,58 @@ def test_a_corrupt_or_stale_entry_is_not_trusted(
     report.unlink()  # a file the stamp lists is gone
     assert cache.load_report(p, OPTS) is None
     assert analyze_full is not None
+
+
+# ------------------------------------------------------------------------------ T039: the key covers the knowledge tables
+def test_cache_key_changes_when_a_knowledge_table_changes(  # type: ignore[no-untyped-def]
+    step_files, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stepscribe.exporter import export_key
+
+    path = step_files["cube_10"]
+    before = cache.cache_key(path, OPTS)
+    export_before = export_key(path, OPTS, None, {})
+    monkeypatch.setattr(cache, "knowledge_digest", lambda: "another table")
+    assert cache.cache_key(path, OPTS) != before
+    assert export_key(path, OPTS, None, {}) != export_before  # the export reuse key too
+
+
+def test_knowledge_digest_is_stable_and_order_free() -> None:
+    import hashlib
+
+    first = cache.knowledge_digest()
+    assert first == cache.knowledge_digest()
+    folder = Path(cache.__file__).parent / "knowledge"
+    h = hashlib.sha256()
+    for f in sorted(folder.glob("*.yaml"), key=lambda q: q.name):  # names and bytes, in name order
+        h.update(f.name.encode() + b"\0")
+        h.update(f.read_bytes())
+    assert first == h.hexdigest()
+    assert len(list(folder.glob("*.yaml"))) >= 10  # the tables are really read
+
+
+def test_no_cache_flag_recomputes(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    out = tmp_path / "out"
+    args = [
+        "export",
+        str(step_files["plate_4xM3"]),
+        "-o",
+        str(out),
+        "--no-images",
+        "--no-timestamp",
+    ]
+    runner = CliRunner()
+    first = runner.invoke(app, [*args, "--no-cache"])
+    assert first.exit_code == 0, first.output
+    report = next(out.glob("*_stepscribe")) / "data" / "report.json"
+    one = report.read_bytes()
+    second = runner.invoke(app, [*args, "--no-cache"])
+    assert second.exit_code == 0, second.output
+    assert "(reused)" not in " ".join(second.output.split())
+    assert report.read_bytes() == one  # made again, and the same
+    third = runner.invoke(app, args)  # without the flag the export on disk is reused
+    assert "(reused)" in " ".join(third.output.split())
