@@ -19,6 +19,7 @@ import numpy as np
 from stepscribe.assembly.file_frames import frame_hedge
 from stepscribe.geometry.designer_mass import LABEL as DESIGNER_LABEL
 from stepscribe.models.schema import AxisLabel, KinJoint, Part, Report
+from stepscribe.understanding.kinematics import feeder_joint_ids
 from stepscribe.understanding.mass_distribution import (
     ASSUMPTIONS,
     down_label,
@@ -244,6 +245,13 @@ def build_robot(report: Report, payload: Payload | None = None) -> dict[str, Any
         links.append(row)
 
     origins, dh_rows = joint_frames(movers, base, _up(asm.up_axis))
+    # the topology word leaves out the joints that only feed a transmission; so does the "serial chain" flag
+    feeders = feeder_joint_ids(kin)
+    chain = [j for j in movers if j.id not in feeders]
+    if len(chain) != len(
+        movers
+    ):  # DH numbers between the axes of the mechanism itself, not its drive input
+        dh_rows = joint_frames(chain, base, _up(asm.up_axis))[1] if chain else []
     joints: list[dict[str, Any]] = []
     prev_origin_of_link: dict[str, np.ndarray] = {}
     hangs_from_a_joint = {base}  # a joint into a link that already has a parent closes a loop
@@ -327,8 +335,9 @@ def build_robot(report: Report, payload: Payload | None = None) -> dict[str, Any
         ],
     }
     serial = (
-        all(movers[i].child_link == movers[i + 1].parent_link for i in range(len(movers) - 1))
-        and movers[0].parent_link == base
+        bool(chain)
+        and all(chain[i].child_link == chain[i + 1].parent_link for i in range(len(chain) - 1))
+        and chain[0].parent_link == base
     )
     warnings = [
         "Masses and inertias are estimates from CAD volume and an assumed density, not measured.",
@@ -406,7 +415,7 @@ def build_robot(report: Report, payload: Payload | None = None) -> dict[str, Any
             "are not derived",
             "rows": [
                 {
-                    "joint": joints[r["joint_index"]]["id"],
+                    "joint": chain[r["joint_index"]].id,
                     **{k: v for k, v in r.items() if k != "joint_index"},
                 }
                 for r in dh_rows
