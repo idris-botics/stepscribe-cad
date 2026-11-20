@@ -161,3 +161,9 @@ def test_the_process_sentences_read_as_sentences(analyses) -> None:  # type: ign
     assert "Likely made by FDM 3D printing" in text
     assert process_line("purchased", "0.60") == "Likely bought, not made (0.60)."
     assert process_line("cnc_milled", "0.5") == "Likely made by CNC milling (0.5)."
+
+
+def test_a_camel_case_name_is_split_into_words() -> None:
+    """The split wrote two control characters where it meant the two letters, so LaserCut lost its 'r'."""
+    hits = name_hits("LaserCutPlate", rules())
+    assert hits.get("laser_or_waterjet") == "laser"

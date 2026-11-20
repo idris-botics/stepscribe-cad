@@ -63,7 +63,7 @@ def axis_label(d: Vec) -> str:
     return f"({fmt(d[0], 2)}, {fmt(d[1], 2)}, {fmt(d[2], 2)})"
 
 
-LEAD_SCREW_RE = re.compile(r"(lead ?screw|leadscrew|trapezoidal|acme|t8(x\d+)?|tr8)", re.I)
+LEAD_SCREW_RE = re.compile(r"(lead ?screw|leadscrew|trapezoidal|acme|\bt8(x\d+)?\b|\btr8\b)", re.I)
 
 
 def is_lead_screw(inst: InstanceData) -> bool:

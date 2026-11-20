@@ -50,12 +50,21 @@ def _cite(name: str, a_id: str | None, b_id: str | None, many: bool = False) -> 
 
 
 # ------------------------------------------------------------------------------ parts
-def _corner_offsets(part: Part) -> list[tuple[Any, np.ndarray]]:
-    """Each hole with the position of its axis point from the corner of the part's own box."""
-    lo = np.array([part.bbox.min.x, part.bbox.min.y, part.bbox.min.z])
+def _hole_positions(part: Part, from_corner: bool) -> list[tuple[Any, np.ndarray]]:
+    """Each hole with the position of its axis point: in the part's own frame, or from its box corner."""
+    lo = (
+        np.array([part.bbox.min.x, part.bbox.min.y, part.bbox.min.z])
+        if from_corner
+        else np.zeros(3)
+    )
     return [
         (h, np.array([h.axis.origin.x, h.axis.origin.y, h.axis.origin.z]) - lo) for h in part.holes
     ]
+
+
+def _same_box(a: Part, b: Part) -> bool:
+    sa, sb = a.bbox.size, b.bbox.size
+    return all(abs(x - y) <= POSITION_TOL_MM for x, y in ((sa.x, sb.x), (sa.y, sb.y), (sa.z, sb.z)))
 
 
 def _has_hole(holes: list[tuple[Any, np.ndarray]], at: np.ndarray, diameter: float) -> bool:
@@ -72,7 +81,11 @@ def _hole_changes(a: Part, b: Part, who: str) -> list[str]:
     Holes of one diameter are paired by nearest position only when both versions have the same number of them;
     otherwise the pairing would be a guess, and the line about the hole count already says that holes came or went.
     """
-    ha, hb = _corner_offsets(a), _corner_offsets(b)
+    # A part of the same size is compared from its box corner, so a part whose origin moved (a re-export)
+    # shows no moved holes; a part that changed size is compared in its own frame, so a hole that stayed
+    # put is not called moved because the part grew.
+    from_corner = _same_box(a, b)
+    ha, hb = _hole_positions(a, from_corner), _hole_positions(b, from_corner)
     lines: list[str] = []
     used_a: set[int] = set()
     used_b: set[int] = set()

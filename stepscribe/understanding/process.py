@@ -332,7 +332,7 @@ def _has_word(text: str, word: str) -> bool:
 def name_hits(name: str, r: dict[str, Any]) -> dict[str, str]:
     import re
 
-    low = re.sub(r"([a-z])([A-Z])", r" ", name).lower()
+    low = re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()
     low = re.sub(r"[_\-.]+", " ", low)
     hits: dict[str, str] = {}
     for proc, words in r["name_keywords"].items():

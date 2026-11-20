@@ -106,3 +106,13 @@ def test_topology_and_dh_agree(analyses, name: str) -> None:  # type: ignore[no-
         kin.topology,
         robot["dh_style"]["serial_chain"],
     )
+
+
+def test_a_t8_name_is_a_lead_screw_but_a_longer_word_is_not() -> None:
+    """The pattern had backspace characters where it meant word boundaries, so T8 and TR8 never matched."""
+    from stepscribe.understanding.kinematics import LEAD_SCREW_RE
+
+    for name in ("T8", "T8x8 screw", "tr8 nut", "Leadscrew", "lead screw", "Trapezoidal"):
+        assert LEAD_SCREW_RE.search(name), name
+    for name in ("ST80 bracket", "bt8x", "Plate"):
+        assert not LEAD_SCREW_RE.search(name), name
