@@ -380,7 +380,7 @@ def section(path: str, plane: str, part: str | None = None) -> tuple[str, bytes]
     """(text summary, PNG bytes) of a cut such as ``z=12.5``."""
     from stepscribe.geometry.section_report import section_file
 
-    get_analysis(path)  # validates the file early and warms the cache
+    get_analysis(path, inline_only=True)  # validates the file early and warms the cache
     with tempfile.TemporaryDirectory() as tmp:
         png = Path(tmp) / "section.png"
         text = section_file(path, plane, part, png)
@@ -393,7 +393,7 @@ def render_view(
     """PNG bytes of a labelled view (iso, front, top, right, exploded)."""
     from stepscribe.render import render_view_file
 
-    get_analysis(path)
+    get_analysis(path, inline_only=True)
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "view.png"
         render_view_file(path, view, part, highlight, out)
@@ -632,7 +632,7 @@ TOOLS: dict[str, Any] = {
 def _session(path: str) -> Any:
     from stepscribe.understanding.session import Session
 
-    a = get_analysis(path)
+    a = get_analysis(path, inline_only=True)
     key = str(id(a))
     if key not in _sessions:
         pipe = a.understanding_pipeline
@@ -656,6 +656,7 @@ def _format_question(q: Any) -> str:
 
 
 @_folder_aware
+@_report_tool
 def get_questions(path: str) -> str:
     """The open questions about a design, most valuable first, with the summary so far."""
     s = _session(path)
@@ -669,6 +670,7 @@ def get_questions(path: str) -> str:
 
 
 @_folder_aware
+@_report_tool
 def submit_answer(
     path: str,
     question_id: str,

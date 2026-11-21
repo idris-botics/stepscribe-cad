@@ -364,3 +364,17 @@ def test_export_pack_can_save_a_copy_next_to_the_file(step_files, monkeypatch, t
     text = tools.export_pack(str(step_files["plate_4xM3"]), copy_to=str(dest))
     assert "Saved a copy in:" in text
     assert any(dest.glob("*_stepscribe/*_FULL.md")) and any(dest.glob("*.zip"))
+
+
+def test_every_tool_that_analyses_inline_asks_for_the_analysis_of_a_big_file(  # type: ignore[no-untyped-def]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """measure_distance, section, render_view and the interview tools share one rule (T023 audit)."""
+    path = str(_plate_and_block(tmp_path))
+    monkeypatch.setattr(tools, "INLINE_ANALYSIS_MAX_S", 0.0)  # every file counts as big
+    asked = "has not been analysed yet. Call start_analysis"
+    assert asked in tools.get_questions(path)
+    assert asked in tools.submit_answer(path, "Q000000", "answered", "x")
+    for call in (lambda: tools.section(path, "z=1"), lambda: tools.render_view(path, "iso")):
+        with pytest.raises(tools.NotAnalysed, match="has not been analysed yet"):
+            call()
