@@ -11,14 +11,20 @@ an unchanged file again does no geometry work.
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
+import inspect
 import json
+import os
 import re
 import shutil
+import time
 import zipfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec
 
 from pydantic import BaseModel, Field
 
@@ -165,7 +171,74 @@ def _with_context(options: AnalyzeOptions, context_file: str | Path | None) -> A
     return opts
 
 
+# ------------------------------------------------------------------ one writer per export folder
+LOCK_WAIT_S = 300.0  # how long a second export waits for the first before giving up
+LOCK_STALE_S = (
+    config.DEFAULT_TIMEOUT_S + 60.0
+)  # a lock older than any run can last is left from a killed run
+
+
+class ExportBusy(ValueError):
+    """Another export is writing to the same folder and did not finish in time."""
+
+
+@contextmanager
+def _folder_lock(root: Path, name: str) -> Iterator[None]:
+    """One export at a time per ``<name>_stepscribe`` folder, across processes.
+
+    A second export waits for the first, then finds its finished result and reuses it (the outcome of running
+    once). Two exports writing into one folder used to delete each other's files and fail with a PermissionError.
+    A lock file older than any run can last (left by a killed run) is taken over.
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    lock = root / f".{name}_stepscribe.lock"
+    deadline = time.monotonic() + LOCK_WAIT_S
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE_S:
+                    lock.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                continue  # it was released between the two calls
+            if time.monotonic() > deadline:
+                raise ExportBusy(
+                    f"another stepscribe export is already writing to {root / (name + '_stepscribe')}; wait for "
+                    f"it, or choose another --out (if none is running, delete {lock})"
+                ) from None
+            time.sleep(0.25)
+            continue
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        break
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+P = ParamSpec("P")
+
+
+def _one_writer(fn: Callable[P, ExportResult]) -> Callable[P, ExportResult]:
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> ExportResult:
+        bound = sig.bind(*args, **kwargs)
+        bound.apply_defaults()
+        a = bound.arguments
+        name = _safe(a.get("out_name") or Path(a["path"]).stem)
+        with _folder_lock(Path(a["out_dir"]), name):
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
 # ------------------------------------------------------------------ the export
+@_one_writer
 def export(
     path: str | Path,
     out_dir: str | Path = "stepscribe_export",
