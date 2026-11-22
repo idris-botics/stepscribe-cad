@@ -61,3 +61,36 @@ def test_the_report_is_the_same_with_and_without_timings(
         return d  # type: ignore[no-any-return]
 
     assert report(plain) == report(timed)
+
+
+# ------------------------------------------------------------------------------ T031 part C: quick commands start quickly
+def _loaded(code: str) -> str:
+    import subprocess
+    import sys
+
+    done = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8"
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip().splitlines()[-1]
+
+
+def test_importing_the_command_line_does_not_load_opencascade() -> None:
+    code = (
+        "import stepscribe.cli, sys; "
+        "print(any(m == 'OCP' or m.startswith('OCP.') for m in sys.modules))"
+    )
+    assert _loaded(code) == "False"
+
+
+def test_help_and_the_quick_commands_still_work_without_opencascade() -> None:
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    runner = CliRunner()
+    assert runner.invoke(app, ["--help"]).exit_code == 0
+    for info in app.registered_commands:
+        name = info.name or info.callback.__name__.replace("_", "-")  # type: ignore[union-attr]
+        assert runner.invoke(app, [name, "--help"]).exit_code == 0, name
+    assert "OpenCASCADE" in runner.invoke(app, ["version"]).output  # this one needs OCP, on purpose

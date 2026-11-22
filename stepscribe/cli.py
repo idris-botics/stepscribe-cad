@@ -8,7 +8,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 from rich.console import Console
@@ -18,13 +18,12 @@ from rich.table import Table
 
 from stepscribe import __version__, config, envcheck, limits, timings
 from stepscribe import cache as cache_mod
-from stepscribe.analysis import AnalyzeOptions
-from stepscribe.batch import Job, options_dict, output_names, run_jobs, write_index
 from stepscribe.errors import FriendlyGroup
-from stepscribe.geometry.occ_utils import occt_version
 from stepscribe.io.discovery import find_step_files
-from stepscribe.io.multi import InputError, InputLimits, expand_inputs
 from stepscribe.progress import Progress as Progress_
+
+if TYPE_CHECKING:
+    from stepscribe.analysis import AnalyzeOptions
 
 app = typer.Typer(
     add_completion=False,
@@ -106,6 +105,8 @@ def _options(
     pivot_min_diameter: float | None = None,
     pivot_min_length_ratio: float | None = None,
 ) -> AnalyzeOptions:
+    from stepscribe.analysis import AnalyzeOptions
+
     return AnalyzeOptions(
         density=density,
         material=material,
@@ -132,6 +133,8 @@ def _run(
     timeout_s: int,
     combine: str | None = None,
 ) -> list[dict[str, Any]]:
+    from stepscribe.batch import Job, output_names, run_jobs
+
     envcheck.check_occt()  # one clear line if OpenCASCADE is the wrong version
     for f in files:
         warning = limits.large_file_warning(f.stat().st_size)
@@ -395,6 +398,8 @@ def pack(
     Several files, or a zip, become one assembly in one pack; each file keeps its own coordinates.
     A folder alone gives one pack per file unless --combine is given.
     """
+    from stepscribe.batch import options_dict, write_index
+
     work = tempfile.TemporaryDirectory(prefix="stepscribe_in_")
     try:
         files, combined, folder_alone = _pack_inputs(paths, combine, Path(work.name))
@@ -446,6 +451,8 @@ def _pack_inputs(
 ) -> tuple[list[Path], str | None, bool]:
     """The STEP files to process, the name of the combined model (None: one pack per file) and
     whether the input was a single folder of independent files."""
+    from stepscribe.io.multi import InputError, InputLimits, expand_inputs
+
     folder_alone = len(paths) == 1 and paths[0].is_dir() and not combine
     try:
         files = (
@@ -584,6 +591,7 @@ def export(
     no_timestamp: Annotated[bool, typer.Option("--no-timestamp")] = False,
 ) -> None:
     """Write a portable export: FULL, COMPACT and SMALL Markdown, a chat bundle and a zip."""
+    from stepscribe.batch import options_dict
     from stepscribe.exporter import load_result
     from stepscribe.exporter import write_index as write_export_index
 
@@ -654,6 +662,8 @@ def analyze(
     no_timestamp: Annotated[bool, typer.Option("--no-timestamp")] = False,
 ) -> None:
     """Write report.json only (no Markdown, no images)."""
+    from stepscribe.batch import options_dict
+
     files = find_step_files(path)
     if not files:
         console.print("[red]No .step/.stp files found.[/red]")
@@ -871,6 +881,8 @@ def compare_robot(
 @app.command()
 def version() -> None:
     """Print the stepscribe and OpenCASCADE versions."""
+    from stepscribe.geometry.occ_utils import occt_version
+
     console.print(f"stepscribe {__version__} (OpenCASCADE via cadquery-ocp {occt_version()})")
 
 
@@ -1266,6 +1278,7 @@ def _llm_pack(path: Path, vision: bool) -> tuple[str, list[Path], Any]:
     """Build a pack in a temp folder; returns (context_pack.md text, images, report)."""
     import tempfile
 
+    from stepscribe.analysis import AnalyzeOptions
     from stepscribe.api import build_context_pack
     from stepscribe.models.schema import Report
 
