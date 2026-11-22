@@ -704,8 +704,10 @@ def diff(
     opts = _options(material, density, "+Z", "-Y", False, config.FLOAT_PRECISION, True, False)
     reports = []
     for path in (old, new):
-        with console.status(f"analysing {path.name}..."):
-            report = analyze_full(path, opts).report
+        report = cache_mod.load_report(path, opts)  # an earlier export or MCP analysis of this file
+        if report is None:
+            with console.status(f"analysing {path.name}..."):
+                report = analyze_full(path, opts).report
         if report.errors or not report.parts:
             console.print(f"[red]{path.name} could not be read as a STEP file.[/red]")
             raise typer.Exit(2)
