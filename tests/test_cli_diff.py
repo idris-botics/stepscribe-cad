@@ -132,3 +132,36 @@ def test_a_hole_that_moved_in_a_part_that_grew_is_still_seen(tmp_path: Path) -> 
         Box(80, 40, 5) - Pos(10, 0, 0) * Cylinder(2, 6),
     )
     assert any("hole dia 4.0 moved 30.0 mm" in ln for ln in lines), lines
+
+
+# ------------------------------------------------------------------------------ audit: diff reuses an earlier analysis
+def test_diff_uses_a_cached_report_instead_of_analysing(  # type: ignore[no-untyped-def]
+    step_files, analyses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import stepscribe.api as api
+    from stepscribe import cache
+
+    def refuse(*_a, **_k):  # type: ignore[no-untyped-def]
+        raise AssertionError("diff analysed a file that has a cached report")
+
+    reports = {
+        str(step_files["diff_v1"]): analyses("diff_v1").report,
+        str(step_files["diff_v2"]): analyses("diff_v2").report,
+    }
+    monkeypatch.setattr(
+        cache, "load_report", lambda path, _opts, context=None: reports.get(str(path))
+    )
+    monkeypatch.setattr(api, "analyze_full", refuse)
+    res = _diff(step_files["diff_v1"], step_files["diff_v2"])
+    assert res.exit_code == 0, res.output
+    assert "hole dia 4.0 moved 30.0 mm" in " ".join(res.output.split())
+
+
+def test_diff_analyses_a_file_that_has_no_cached_report(
+    step_files, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe import cache
+
+    monkeypatch.setattr(cache, "load_report", lambda *_a, **_k: None)
+    res = _diff(step_files["diff_v1"], step_files["diff_v3"])
+    assert res.exit_code == 0 and "Motor" in res.output
