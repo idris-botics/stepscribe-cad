@@ -94,3 +94,21 @@ def test_help_and_the_quick_commands_still_work_without_opencascade() -> None:
         name = info.name or info.callback.__name__.replace("_", "-")  # type: ignore[union-attr]
         assert runner.invoke(app, [name, "--help"]).exit_code == 0, name
     assert "OpenCASCADE" in runner.invoke(app, ["version"]).output  # this one needs OCP, on purpose
+
+
+# ------------------------------------------------------------------------------ T031 part B: understanding does not import the renderer
+def test_the_understanding_layer_does_not_import_vtk_or_the_renderer() -> None:
+    code = (
+        "import stepscribe.understanding, sys; "
+        "print(sorted({m.split('.')[0] for m in sys.modules if m.startswith('vtk')}), "
+        "sorted(m for m in sys.modules if m.startswith('stepscribe.render')))"
+    )
+    assert _loaded(code) == "[] []"
+
+
+def test_the_old_tessellate_import_still_works() -> None:
+    from stepscribe.geometry.tessellate import Mesh, tessellate
+    from stepscribe.render.tessellate import Mesh as OldMesh
+    from stepscribe.render.tessellate import tessellate as old_tessellate
+
+    assert OldMesh is Mesh and old_tessellate is tessellate

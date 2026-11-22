@@ -18,8 +18,8 @@ from OCP.GProp import GProp_GProps
 from stepscribe.geometry.occ_utils import Vec, to_np
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.pointdist import SurfaceGrid, sample_surface
+from stepscribe.geometry.tessellate import tessellate
 from stepscribe.models.schema import Axis, SymmetryInfo, Vec3
-from stepscribe.render.tessellate import tessellate
 
 SYM_TOL = 0.05  # mm (raised to 0.2 % of the diagonal for large parts: mesh error)
 SAMPLES = 300
