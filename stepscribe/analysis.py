@@ -44,6 +44,7 @@ from stepscribe.models.schema import (
     Fillet,
     Hole,
     HolePattern,
+    InsideFacts,
     Part,
     Pocket,
     SemanticTag,
@@ -201,6 +202,11 @@ def analyze_geom(
         w,
         lambda: classify_shape(geom, ob, mass.volume_mm3, mass.surface_area_mm2, holes, wall),
     )
+    inside: InsideFacts | None = None
+    if shape_class.label == "housing":
+        from stepscribe.features.inside import inside_facts
+
+        inside = _guarded("inside facts", None, w, lambda: inside_facts(geom, ob))
     part = Part(
         id="",
         name=geom.name,
@@ -221,6 +227,7 @@ def analyze_geom(
         pockets=pockets,
         color_rgb=color,
         min_wall_thickness_mm=wall[0] if wall else None,
+        inside=inside,
         warnings=[*geom.warnings, *w],
     )
     given = opts.extra.get("part_masses", {}).get(geom.name)

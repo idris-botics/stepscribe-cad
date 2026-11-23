@@ -711,6 +711,35 @@ class StepData(_M):
     dimensions: list[PmiDimension] = Field(default_factory=list)
 
 
+class InsideFacts(_M):
+    """What the inside of a housing-like part measures (open on one side, hollow inside).
+
+    Measured by casting rays along the part's own box axes, so every number is an estimate with
+    the mesh error of the ray casting (a fraction of a percent of the part's size). ``opening_normal``
+    points out of the part through the open side; the inner length and width are the cavity's
+    extent across that direction (``length_axis`` and ``width_axis``, unit vectors in the part's
+    frame), the depth is measured from the rim of the part down to the floor of the cavity.
+    """
+
+    opening_normal: Vec3
+    opens_toward: str
+    length_axis: Vec3
+    width_axis: Vec3
+    inner_length_mm: float
+    inner_width_mm: float
+    inner_depth_mm: float
+    free_volume_mm3: float
+    cavity_fill: (
+        float  # free volume as a share of the inner length x width x depth box (1 = plain box)
+    )
+    floor_thickness_mm: float | None = None
+    side_wall_mm: float | None = None  # typical thickness of the walls round the cavity
+    faces_inside: int = 0  # faces that line the cavity (its floor and walls and what stands in it)
+    faces_back: int = 0  # faces below the cavity floor, on the closed side (the underside)
+    faces_outside: int = 0  # all other faces (the outer walls and the rim)
+    evidence: str = ""
+
+
 class Part(_M):
     id: str
     name: str
@@ -741,13 +770,15 @@ class Part(_M):
     understanding: PartUnderstanding | None = None
     name_cleaned: bool = False  # the name in the file was changed by cleaning; its text is not kept
     from_step: StepData | None = None
+    inside: InsideFacts | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_step_data(self, handler: Any) -> dict[str, Any]:
-        """report.json carries ``from_step`` only for a part whose STEP file states something."""
+        """report.json carries ``from_step`` and ``inside`` only for a part that has them."""
         data: dict[str, Any] = handler(self)
-        if data.get("from_step") is None:
-            data.pop("from_step", None)
+        for key in ("from_step", "inside"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 
