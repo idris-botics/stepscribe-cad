@@ -723,6 +723,9 @@ class InsideFacts(_M):
 
     opening_normal: Vec3
     opens_toward: str
+    rim_centre: (
+        Vec3  # the middle of the opening, at the height of the part's top, in the part's frame
+    )
     length_axis: Vec3
     width_axis: Vec3
     inner_length_mm: float
@@ -848,6 +851,33 @@ class Mate(_M):
     fit: Literal["clearance", "transition", "interference"]  # by the number only
 
 
+class PartJoin(_M):
+    """How a cover goes onto a base: which way, how far it goes in, the gaps and what holds it (see
+    assembly/joining.py). Every number is measured on the placed parts; the fit word is by the
+    number only."""
+
+    id: str  # "JN001"
+    base_instance: str  # the instance with the cavity
+    cover_instance: str
+    opens_toward: Vec3  # the way the base's cavity opens, in the assembly frame
+    closes_toward: str  # the axis the cover travels along to go on ("-Z"), or "oblique (...)"
+    kind: Literal["rests_on_rim", "lip_in_cavity", "skirt_over_outside", "lip_and_skirt"]
+    overlap_depth_mm: (
+        float  # how far the cover goes below the rim of the base (0 when it rests on it)
+    )
+    gap_length_low_mm: float | None = None  # lip in the cavity: the gap on each of its four sides
+    gap_length_high_mm: float | None = None
+    gap_width_low_mm: float | None = None
+    gap_width_high_mm: float | None = None
+    clearance_mm: float | None = None  # the smallest of the four gaps; negative = interference
+    fit: Literal["rests", "loose", "slip", "close", "interference"]
+    held_by: list[str] = Field(default_factory=list)  # fastener joints between the two, if any
+    mates: list[str] = Field(
+        default_factory=list
+    )  # mate IDs between the two (groove and rib, pin and hole)
+    evidence: str = ""
+
+
 class FastenerJoint(Inference):
     id: str
     instance_ids: list[str]
@@ -925,12 +955,16 @@ class AssemblyInfo(_M):
     interferences: list[dict[str, Any]] = Field(default_factory=list)
     fastener_shopping_list: list[dict[str, Any]] = Field(default_factory=list)
     mates: list[Mate] = Field(default_factory=list)  # absent from report.json when none were found
+    joins: list[PartJoin] = Field(
+        default_factory=list
+    )  # absent from report.json when none were found
 
     @model_serializer(mode="wrap")
     def _omit_absent_mates(self, handler: Any) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if not data.get("mates"):
-            data.pop("mates", None)
+        for key in ("mates", "joins"):
+            if not data.get(key):
+                data.pop(key, None)
         return data
 
     @property

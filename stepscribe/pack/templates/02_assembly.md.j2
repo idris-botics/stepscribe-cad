@@ -33,6 +33,14 @@ Pairs between parts within 2 mm: a groove or slot with something of the other pa
 - none found
 {% endfor %}
 
+{% if a.joins %}
+## How the parts go together
+A cover over the opening of a part with a cavity: the way it travels to go on, how far it reaches in, the gaps to the walls (measured on the placed parts). The fit word is by the smallest gap only.
+{% for j in a.joins %}
+- {{ j }}
+{% endfor %}
+
+{% endif %}
 ## Fastener joints
 {% if a.hedge %}
 _{{ a.hedge }}_

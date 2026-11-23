@@ -269,6 +269,13 @@
           },
           "title": "Mates",
           "type": "array"
+        },
+        "joins": {
+          "items": {
+            "$ref": "#/$defs/PartJoin"
+          },
+          "title": "Joins",
+          "type": "array"
         }
       },
       "required": [
@@ -1671,6 +1678,9 @@
           "title": "Opens Toward",
           "type": "string"
         },
+        "rim_centre": {
+          "$ref": "#/$defs/Vec3"
+        },
         "length_axis": {
           "$ref": "#/$defs/Vec3"
         },
@@ -1745,6 +1755,7 @@
       "required": [
         "opening_normal",
         "opens_toward",
+        "rim_centre",
         "length_axis",
         "width_axis",
         "inner_length_mm",
@@ -3015,6 +3026,147 @@
         "shape_class"
       ],
       "title": "Part",
+      "type": "object"
+    },
+    "PartJoin": {
+      "additionalProperties": false,
+      "description": "How a cover goes onto a base: which way, how far it goes in, the gaps and what holds it (see\nassembly/joining.py). Every number is measured on the placed parts; the fit word is by the\nnumber only.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "base_instance": {
+          "title": "Base Instance",
+          "type": "string"
+        },
+        "cover_instance": {
+          "title": "Cover Instance",
+          "type": "string"
+        },
+        "opens_toward": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "closes_toward": {
+          "title": "Closes Toward",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "rests_on_rim",
+            "lip_in_cavity",
+            "skirt_over_outside",
+            "lip_and_skirt"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "overlap_depth_mm": {
+          "title": "Overlap Depth Mm",
+          "type": "number"
+        },
+        "gap_length_low_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Length Low Mm"
+        },
+        "gap_length_high_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Length High Mm"
+        },
+        "gap_width_low_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Width Low Mm"
+        },
+        "gap_width_high_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Width High Mm"
+        },
+        "clearance_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clearance Mm"
+        },
+        "fit": {
+          "enum": [
+            "rests",
+            "loose",
+            "slip",
+            "close",
+            "interference"
+          ],
+          "title": "Fit",
+          "type": "string"
+        },
+        "held_by": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Held By",
+          "type": "array"
+        },
+        "mates": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mates",
+          "type": "array"
+        },
+        "evidence": {
+          "default": "",
+          "title": "Evidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "base_instance",
+        "cover_instance",
+        "opens_toward",
+        "closes_toward",
+        "kind",
+        "overlap_depth_mm",
+        "fit"
+      ],
+      "title": "PartJoin",
       "type": "object"
     },
     "PartUnderstanding": {
