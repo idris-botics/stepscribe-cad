@@ -91,7 +91,7 @@ def build_server() -> "MCPServer":
         highlight: list[str] | None = None,
         combine: bool = False,
     ) -> list[str | Image]:
-        """Labelled render (iso, front, top, right, exploded; PNG, at most 1200 px); optionally one part or highlighted IDs. For a part, the info panel contents come as text. A folder path needs combine=true (all its STEP files become one assembly; other files are ignored); a zip needs no flag."""
+        """Labelled render (iso, front, top, right, bottom, back, left, under (from below), inside (looking down into a housing), exploded; PNG, at most 1200 px); optionally one part or highlighted IDs. For a part, the info panel contents come as text. A folder path needs combine=true (all its STEP files become one assembly; other files are ignored); a zip needs no flag."""
         text, png = tools.render_view_result(path, view, part, highlight, combine=combine)
         return [text, Image(data=png, format="png")]
 

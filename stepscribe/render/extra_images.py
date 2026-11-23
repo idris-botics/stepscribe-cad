@@ -75,16 +75,17 @@ SEVERITY = {
 
 # image types of each set, in the order they are rendered (the basic set adds none)
 STANDARD_TYPES = ("holes", "views", "weak")
-FULL_ONLY_TYPES = ("features", "section", "walls", "cuts", "details")
+FULL_ONLY_TYPES = ("features", "section", "walls", "cuts", "details", "below")
 TYPES = {"standard": STANDARD_TYPES, "full": STANDARD_TYPES + FULL_ONLY_TYPES}
 # image types of the whole assembly (robots and assemblies only): module with make_assembly()
 STANDARD_ASSEMBLY_TYPES = ("contacts", "links", "kinematic")
-FULL_ONLY_ASSEMBLY_TYPES = ("ranges",)
+FULL_ONLY_ASSEMBLY_TYPES = ("ranges", "opened")
 ASSEMBLY_MODULES: dict[str, str] = {
     "contacts": "stepscribe.render.contact_view",
     "links": "stepscribe.render.link_view",
     "kinematic": "stepscribe.render.skeleton_view",
     "ranges": "stepscribe.render.range_view",
+    "opened": "stepscribe.render.inside_view",
 }
 
 
@@ -97,10 +98,11 @@ GROUPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "holes": (("holes",), ()),
     "features": (("features",), ()),
     "details": (("details",), ()),
+    "inside": (("below",), ("opened",)),
     "sections": (("section", "cuts"), ()),
     "thickness": (("walls",), ()),
     "weak": (("weak",), ()),
-    "assembly": ((), STANDARD_ASSEMBLY_TYPES + FULL_ONLY_ASSEMBLY_TYPES),
+    "assembly": ((), STANDARD_ASSEMBLY_TYPES + ("ranges",)),
 }
 GROUP_NAMES = tuple(GROUPS)
 
@@ -428,6 +430,7 @@ MODULES: dict[str, str] = {
     "walls": "stepscribe.render.wall_view",
     "cuts": "stepscribe.render.cuts_view",
     "details": "stepscribe.render.detail_view",
+    "below": "stepscribe.render.inside_view",
 }
 
 
