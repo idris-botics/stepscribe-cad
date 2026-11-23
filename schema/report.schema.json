@@ -1660,6 +1660,102 @@
       "title": "Hypothesis",
       "type": "object"
     },
+    "InsideFacts": {
+      "additionalProperties": false,
+      "description": "What the inside of a housing-like part measures (open on one side, hollow inside).\n\nMeasured by casting rays along the part's own box axes, so every number is an estimate with\nthe mesh error of the ray casting (a fraction of a percent of the part's size). ``opening_normal``\npoints out of the part through the open side; the inner length and width are the cavity's\nextent across that direction (``length_axis`` and ``width_axis``, unit vectors in the part's\nframe), the depth is measured from the rim of the part down to the floor of the cavity.",
+      "properties": {
+        "opening_normal": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "opens_toward": {
+          "title": "Opens Toward",
+          "type": "string"
+        },
+        "length_axis": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "width_axis": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "inner_length_mm": {
+          "title": "Inner Length Mm",
+          "type": "number"
+        },
+        "inner_width_mm": {
+          "title": "Inner Width Mm",
+          "type": "number"
+        },
+        "inner_depth_mm": {
+          "title": "Inner Depth Mm",
+          "type": "number"
+        },
+        "free_volume_mm3": {
+          "title": "Free Volume Mm3",
+          "type": "number"
+        },
+        "cavity_fill": {
+          "title": "Cavity Fill",
+          "type": "number"
+        },
+        "floor_thickness_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor Thickness Mm"
+        },
+        "side_wall_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Side Wall Mm"
+        },
+        "faces_inside": {
+          "default": 0,
+          "title": "Faces Inside",
+          "type": "integer"
+        },
+        "faces_back": {
+          "default": 0,
+          "title": "Faces Back",
+          "type": "integer"
+        },
+        "faces_outside": {
+          "default": 0,
+          "title": "Faces Outside",
+          "type": "integer"
+        },
+        "evidence": {
+          "default": "",
+          "title": "Evidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "opening_normal",
+        "opens_toward",
+        "length_axis",
+        "width_axis",
+        "inner_length_mm",
+        "inner_width_mm",
+        "inner_depth_mm",
+        "free_volume_mm3",
+        "cavity_fill"
+      ],
+      "title": "InsideFacts",
+      "type": "object"
+    },
     "Instance": {
       "additionalProperties": false,
       "properties": {
@@ -2887,6 +2983,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/StepData"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "inside": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InsideFacts"
             },
             {
               "type": "null"
