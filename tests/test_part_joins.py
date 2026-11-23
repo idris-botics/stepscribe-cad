@@ -101,3 +101,24 @@ def test_fit_words_by_the_smallest_gap() -> None:
     assert fit_word(0.05) == "close"
     assert fit_word(0.2) == "slip"
     assert fit_word(0.8) == "loose"
+
+
+def test_the_assembly_order_reads_base_first_then_the_cover(tmp_path: Path) -> None:
+    from stepscribe.assembly.joining import assembly_order
+    from stepscribe.describe.assembly_describer import assembly_core_context
+
+    rep = _report(tmp_path, _lid(3.0))
+    assert rep.assembly is not None
+    lines = assembly_order(rep.assembly, {p.id: p.name for p in rep.parts})
+    assert lines[0].startswith("Start with INS001") and "opens toward +Z" in lines[0]
+    assert lines[1].startswith("Next fit INS002") and "moving it -Z" in lines[1]
+    assert "3.0 mm below the rim" in lines[1] and "slip fit" in lines[1]
+    assert "a guess" in lines[1]  # nothing in the file says what holds it
+    assert assembly_core_context(rep)["order"] == lines
+
+
+def test_no_order_without_a_join(tmp_path: Path) -> None:
+    from stepscribe.assembly.joining import assembly_order
+
+    rep = _report(tmp_path, _lid(0.0), at=30.0)
+    assert rep.assembly is not None and assembly_order(rep.assembly) == []

@@ -40,6 +40,12 @@ A cover over the opening of a part with a cavity: the way it travels to go on, h
 - {{ j }}
 {% endfor %}
 
+## Assembly order
+Read from the joins above only; a step marked as a guess is one the shape does not settle.
+{% for o in a.order %}
+- {{ o }}
+{% endfor %}
+
 {% endif %}
 ## Fastener joints
 {% if a.hedge %}
