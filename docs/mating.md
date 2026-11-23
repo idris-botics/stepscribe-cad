@@ -44,3 +44,10 @@ The rim is the typical top of the walls round the cavity, not the highest point 
 lips of different depths (one depth and one set of gaps are given), a ledge cut into the base's wall, a cover over a cavity of
 a part that is itself a cover of a third part, and a cover that slides on instead of coming straight down.
 
+### Assembly order (T070)
+
+The pack's "Assembly order" lists the bases, then the covers that go onto them, in the order of the joins above. It adds nothing
+that is not in a join: the fit, the reach and the gaps come from the measurement, and what holds a cover is the fastener joints
+between the two parts when there are some, otherwise the line says that a snap or friction is a guess. The order of two covers on
+different bases is the order of their instance IDs, not a statement about which goes first in a workshop.
+

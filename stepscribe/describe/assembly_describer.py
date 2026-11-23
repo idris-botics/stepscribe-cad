@@ -8,7 +8,7 @@ from collections import Counter
 from typing import Any
 
 from stepscribe.assembly.file_frames import FRAME_WARNING, frame_hedge
-from stepscribe.assembly.joining import join_sentence
+from stepscribe.assembly.joining import assembly_order, join_sentence
 from stepscribe.assembly.mating import mate_sentence
 from stepscribe.describe.budget import rank_parts
 from stepscribe.describe.image_captions import caption_line
@@ -194,6 +194,7 @@ def assembly_core_context(report: Report) -> dict[str, Any]:
         "relations": [f"{r.id}: {r.sentence}" for r in a.relations],
         "mates": [mate_sentence(m, {i.id: i.part_id for i in a.instances}) for m in a.mates],
         "joins": [join_sentence(j, {i.id: i.part_id for i in a.instances}) for j in a.joins],
+        "order": assembly_order(a, {p.id: p.name for p in report.parts}),
         "joints": [_joint_line(j) for j in a.fasteners],
         "pivots": [_pivot_line(j) for j in a.pivots],
         "bore_pairs": [_bore_pair_line(j) for j in a.bore_pairs],

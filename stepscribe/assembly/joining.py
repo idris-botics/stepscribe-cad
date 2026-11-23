@@ -28,7 +28,7 @@ import numpy as np
 
 from stepscribe.assembly.tree import InstanceData
 from stepscribe.features.cutouts import axis_word
-from stepscribe.models.schema import FastenerJoint, Mate, PartJoin, Vec3
+from stepscribe.models.schema import AssemblyInfo, FastenerJoint, Mate, PartJoin, Vec3
 
 LIP_MIN_MM = 0.3  # a cover reaching less than this below the rim is resting on it
 PLAN_TOL_MM = 0.05  # a point this far outside the cavity's box still counts as inside it
@@ -235,3 +235,69 @@ def join_sentence(j: PartJoin, parts: dict[str, str] | None = None) -> str:
     )
     meets = f"; its tabs, grooves or pins with the base are {', '.join(j.mates)}" if j.mates else ""
     return f"{head} {body}{held}{meets}."
+
+
+def assembly_order(a: AssemblyInfo, part_names: dict[str, str] | None = None) -> list[str]:
+    """The order the parts go together, read from the joins only: each base first, then the covers
+    that go onto it, with what the measured facts say holds them. Anything the shape cannot say is
+    marked as a guess. Empty when the design has no join."""
+    if not a.joins:
+        return []
+    part_of = {i.id: i.part_id for i in a.instances}
+
+    def who(instance: str) -> str:
+        name = (part_names or {}).get(part_of.get(instance, ""))
+        return f"{instance} ({name})" if name else instance
+
+    covers = {j.cover_instance for j in a.joins}
+    roots = sorted({j.base_instance for j in a.joins} - covers)
+    if not roots:  # a loop of covers: start from the first base listed
+        roots = [a.joins[0].base_instance]
+    ordered: list[PartJoin] = []
+    seen = set(roots)
+    frontier = list(roots)
+    while frontier:
+        nxt = []
+        for base in frontier:
+            for j in a.joins:
+                if j.base_instance == base and j.id not in {o.id for o in ordered}:
+                    ordered.append(j)
+                    if j.cover_instance not in seen:
+                        seen.add(j.cover_instance)
+                        nxt.append(j.cover_instance)
+        frontier = nxt
+    ordered += [j for j in a.joins if j.id not in {o.id for o in ordered}]
+    lines = []
+    for r in roots:
+        first = next(j for j in a.joins if j.base_instance == r)
+        way = axis_word((first.opens_toward.x, first.opens_toward.y, first.opens_toward.z))
+        lines.append(f"Start with {who(r)}, the base; its cavity opens toward {way}.")
+    for n, j in enumerate(ordered, 1):
+        step = f"{'Then' if n > 1 else 'Next'} fit {who(j.cover_instance)} onto {who(j.base_instance)}, moving it {j.closes_toward}"
+        if j.kind == "rests_on_rim":
+            step += "; it lies on the rim"
+        else:
+            step += f"; it reaches {j.overlap_depth_mm:.1f} mm below the rim"
+            if j.clearance_mm is not None:
+                step += f" with {j.clearance_mm:.2f} mm of gap at the tightest ({j.fit} fit)"
+        if j.held_by:
+            step += f"; {', '.join(j.held_by)} holds it"
+        else:
+            step += (
+                "; no screw was found between them, so a snap or friction is a guess "
+                "(the shape does not say)"
+            )
+        lines.append(step + ".")
+    others = sorted(
+        i.id
+        for i in a.instances
+        if i.id not in seen and i.id not in {j.base_instance for j in a.joins}
+    )
+    if others:
+        lines.append(
+            f"{len(others)} other part{'s' if len(others) != 1 else ''} "
+            f"{'take' if len(others) != 1 else 'takes'} no part in a cover join and "
+            f"{'are' if len(others) != 1 else 'is'} not placed in this order: "
+            f"{', '.join(others[:12])}{' ...' if len(others) > 12 else ''}."
+        )
+    return lines
