@@ -139,6 +139,8 @@ def _assembly_core_text(report: Report) -> str:
         return ""
     lines = ["## Relations", *([f"- {r}" for r in a["relations"]] or ["- none found"])]
     lines += ["", "## Mating features", *([f"- {m}" for m in a["mates"]] or ["- none found"])]
+    if a["joins"]:
+        lines += ["", "## How the parts go together", *[f"- {j}" for j in a["joins"]]]
     lines += ["", "## Fastener shopping list", *([f"- {s}" for s in a["shopping"]] or ["- none"])]
     if a["placements"]:
         lines += [

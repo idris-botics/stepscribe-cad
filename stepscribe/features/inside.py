@@ -100,6 +100,21 @@ class _Columns:
             level = float(np.median(self.free[deep][bins == mode]))
             self.cavity = self.has_floor & (np.abs(self.free - level) <= PLATEAU_TOL_MM)
             self.depth = level
+        self.rim_drop = self._rim_drop()  # the walls end this far below the highest point
+
+    def _rim_drop(self) -> float:
+        """How far below the part's highest point the walls round the cavity end: the typical depth of
+        the columns beside the cavity (a tall post or one high wall must not set the rim)."""
+        cav = self.cavity
+        if not cav.any():
+            return 0.0
+        near = np.zeros_like(cav)
+        near[1:, :] |= cav[:-1, :]
+        near[:-1, :] |= cav[1:, :]
+        near[:, 1:] |= cav[:, :-1]
+        near[:, :-1] |= cav[:, 1:]
+        ring = near & ~cav & self.has_floor & (self.free < self.depth - PLATEAU_TOL_MM)
+        return float(np.median(self.free[ring])) if ring.any() else 0.0
 
     @property
     def share(self) -> float:
@@ -107,7 +122,7 @@ class _Columns:
 
     @property
     def volume(self) -> float:
-        return float(self.cavity.sum()) * self.depth * self.cell_u * self.cell_v
+        return float(self.cavity.sum()) * (self.depth - self.rim_drop) * self.cell_u * self.cell_v
 
     def point(self, i: int, j: int, depth: float) -> np.ndarray:
         """A point in column (i, j), ``depth`` below the rim."""
@@ -143,9 +158,9 @@ def _pick(mesh: TriMesh, frame: _Frame) -> _Columns | None:
     return chosen
 
 
-def _across(mesh: TriMesh, cols: _Columns, axis: str) -> float | None:
-    """The cavity's extent along one plan axis, from the walls found at its two ends (the outermost
-    wall a ray finds at each end). None when no ray finds a wall at both ends."""
+def _across(mesh: TriMesh, cols: _Columns, axis: str) -> tuple[float, float] | None:
+    """(extent, middle) of the cavity along one plan axis, from the walls found at its two ends (the
+    outermost wall a ray finds at each end). None when no ray finds a wall at both ends."""
     which = 0 if axis == "u" else 1
     idx = np.argwhere(cols.cavity)
     step_axis = cols.frame.axes[cols.u_idx if which == 0 else cols.v_idx]
@@ -163,7 +178,7 @@ def _across(mesh: TriMesh, cols: _Columns, axis: str) -> float | None:
         ends.append((min(found) if direction < 0 else max(found)) if found else None)
     if ends[0] is None or ends[1] is None:
         return None
-    return ends[1] - ends[0]
+    return ends[1] - ends[0], (ends[1] + ends[0]) / 2.0
 
 
 def _wall_samples(mesh: TriMesh, cols: _Columns) -> list[float]:
@@ -217,6 +232,12 @@ def _count_faces(
     return inside, back, outside
 
 
+def _vec3(v: np.ndarray) -> Vec3:
+    """A point in mm, to a micron."""
+    x, y, z = (round(float(c), 3) + 0.0 for c in v)
+    return Vec3(x=x, y=y, z=z)
+
+
 def _vec(v: np.ndarray) -> Vec3:
     """A unit vector with the rounding noise (1e-10, -0.0) taken off."""
     x, y, z = (round(float(c), 6) + 0.0 for c in v)
@@ -246,9 +267,9 @@ def inside_facts(geom: PartGeom, obb: OrientedBBox) -> InsideFacts | None:
         return None  # open on every side round: a rail or a post, not a cavity
     idx = np.argwhere(cols.cavity)
     cell_u, cell_v = cols.cell_u, cols.cell_v
-    size_u = across_u or (int(idx[:, 0].max() - idx[:, 0].min()) + 1) * cell_u
-    size_v = across_v or (int(idx[:, 1].max() - idx[:, 1].min()) + 1) * cell_v
-    depth = cols.depth
+    size_u = across_u[0] if across_u else (int(idx[:, 0].max() - idx[:, 0].min()) + 1) * cell_u
+    size_v = across_v[0] if across_v else (int(idx[:, 1].max() - idx[:, 1].min()) + 1) * cell_v
+    depth = cols.depth - cols.rim_drop  # from the top of the walls to the floor
     if size_u <= 0 or size_v <= 0 or depth <= 0:
         return None
     volume = cols.volume
@@ -257,9 +278,23 @@ def inside_facts(geom: PartGeom, obb: OrientedBBox) -> InsideFacts | None:
     floors = floors[~np.isnan(floors)]
     walls = _wall_samples(mesh, cols)
     # the cavity's centre in the plan, for sorting the faces
-    centre_u = float(cols.u_pos[idx[:, 0].min()] + cols.u_pos[idx[:, 0].max()]) / 2.0
-    centre_v = float(cols.v_pos[idx[:, 1].min()] + cols.v_pos[idx[:, 1].max()]) / 2.0
-    floor_h = float(frame.half[cols.k]) - depth
+    centre_u = (
+        across_u[1]
+        if across_u
+        else float(cols.u_pos[idx[:, 0].min()] + cols.u_pos[idx[:, 0].max()]) / 2.0
+    )
+    centre_v = (
+        across_v[1]
+        if across_v
+        else float(cols.v_pos[idx[:, 1].min()] + cols.v_pos[idx[:, 1].max()]) / 2.0
+    )
+    rim_centre = (
+        frame.centre
+        + frame.axes[cols.u_idx] * centre_u
+        + frame.axes[cols.v_idx] * centre_v
+        + cols.opening * (float(frame.half[cols.k]) - cols.rim_drop)
+    )
+    floor_h = float(frame.half[cols.k]) - cols.depth
     n_in, n_back, n_out = _count_faces(geom, cols, (centre_u, centre_v), (size_u, size_v), floor_h)
     u_axis, v_axis = frame.axes[cols.u_idx], frame.axes[cols.v_idx]
     if size_v > size_u:  # the longer side first
@@ -271,6 +306,7 @@ def inside_facts(geom: PartGeom, obb: OrientedBBox) -> InsideFacts | None:
     return InsideFacts(
         opening_normal=_vec(o),
         opens_toward=_axis_word(o),
+        rim_centre=_vec3(rim_centre),
         length_axis=_vec(u_axis),
         width_axis=_vec(v_axis),
         inner_length_mm=round(size_u, 2),
@@ -285,7 +321,7 @@ def inside_facts(geom: PartGeom, obb: OrientedBBox) -> InsideFacts | None:
         faces_outside=n_out,
         evidence=(
             f"{int(cols.cavity.sum())} of {cols.grid**2} ray columns, cast in from the side that "
-            f"opens toward {_axis_word(o)}, end on one floor {depth:.1f} mm below the top of the part"
+            f"opens toward {_axis_word(o)}, end on one floor {depth:.1f} mm below the top of the walls"
         ),
     )
 
