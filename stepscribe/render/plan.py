@@ -28,6 +28,7 @@ ASSEMBLY_TYPE_FILES: dict[str, tuple[str, ...]] = {
     "links": ("images/link_map.png",),
     "kinematic": ("images/kinematic_diagram.png", "images/kinematic_axes.png"),
     "ranges": ("images/kinematic_ranges.png",),
+    "opened": ("images/assembly_opened.png",),
 }
 
 

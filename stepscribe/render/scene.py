@@ -25,7 +25,7 @@ PALETTE = [  # fixed qualitative palette (Okabe-Ito based), indexed by part numb
 FIT_MARGIN = 1.32  # leaves room around the model for dimension lines and labels
 EXPLODE_FACTOR = 0.6
 GROUP_EXPLODE = 0.5
-VIEWS = ("iso", "front", "top", "right", "exploded")
+VIEWS = ("iso", "front", "top", "right", "bottom", "back", "left", "under", "inside", "exploded")
 
 
 @dataclass
@@ -86,7 +86,11 @@ class CameraSpec:
 def standard_camera(
     view: str, items: list[SceneItem], up: str = "+Z", front: str = "-Y", aspect: float = 4 / 3
 ) -> CameraSpec:
-    """iso / front / top / right camera fitted to the scene bounds."""
+    """iso / front / top / right camera fitted to the scene bounds.
+
+    Also the sides the first four leave out: ``bottom``, ``back`` and ``left``; ``under`` (an iso from below, behind
+    and to the right, for an underside) and ``inside`` (a steep iso from above, for looking down into a housing).
+    """
     lo, hi = scene_bounds(items)
     centre = 0.5 * (lo + hi)
     diag = float(np.linalg.norm(hi - lo)) or 1.0
@@ -97,6 +101,16 @@ def standard_camera(
         direction, view_up = right, u
     elif view == "top":
         direction, view_up = u, -f
+    elif view == "bottom":
+        direction, view_up = -u, f
+    elif view == "back":
+        direction, view_up = -f, u
+    elif view == "left":
+        direction, view_up = -right, u
+    elif view == "under":
+        direction, view_up = -f + right - u, u
+    elif view == "inside":
+        direction, view_up = 0.6 * f + 0.6 * right + 1.5 * u, u
     else:  # iso: from front, right and above
         direction, view_up = f + right + u, u
     direction = direction / np.linalg.norm(direction)

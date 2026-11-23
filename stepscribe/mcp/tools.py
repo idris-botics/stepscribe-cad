@@ -390,7 +390,7 @@ def section(path: str, plane: str, part: str | None = None) -> tuple[str, bytes]
 def render_view(
     path: str, view: str = "iso", part: str | None = None, highlight: list[str] | None = None
 ) -> bytes:
-    """PNG bytes of a labelled view (iso, front, top, right, exploded)."""
+    """PNG bytes of a labelled view (iso, front, top, right, bottom, back, left, under, inside, exploded)."""
     from stepscribe.render import render_view_file
 
     get_analysis(path, inline_only=True)
