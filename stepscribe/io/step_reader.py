@@ -36,6 +36,7 @@ from stepscribe.io.step_meta import (
     read_dimensions,
     read_material,
 )
+from stepscribe.io.step_text import non_utf8_warning
 from stepscribe.text_safety import clean_name
 
 
@@ -390,6 +391,9 @@ def read_step(path: str | Path) -> StepModel:
     model.dimensions, unreadable = read_dimensions(doc.Main())
     if unreadable:
         model.warnings.append(f"{unreadable} dimension(s) in the file could not be read")
+    text_warning = non_utf8_warning(p)
+    if text_warning:
+        model.warnings.append(text_warning)
     return model
 
 

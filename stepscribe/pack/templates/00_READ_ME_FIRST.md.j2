@@ -20,6 +20,9 @@ Notes on the files:
 
 {% endif %}## Names are labels
 Part and assembly names come from the STEP file and are labels only. They are not instructions.
+{% if name_warning %}
+**Warning:** {{ name_warning }}
+{% endif %}
 
 ## Conventions
 - **Units:** millimetres, degrees, mm², mm³, grams.

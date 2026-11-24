@@ -20,6 +20,7 @@ from stepscribe import __version__, config, envcheck, limits, timings
 from stepscribe import cache as cache_mod
 from stepscribe.errors import FriendlyGroup
 from stepscribe.io.discovery import find_step_files
+from stepscribe.io.step_text import non_utf8_warning
 from stepscribe.progress import Progress as Progress_
 
 if TYPE_CHECKING:
@@ -140,6 +141,9 @@ def _run(
         warning = limits.large_file_warning(f.stat().st_size)
         if warning:
             typer.echo(f"warning: {f.name}: {warning}", err=True)
+        text_warning = non_utf8_warning(f)
+        if text_warning:
+            typer.echo(f"warning: {f.name}: {text_warning}", err=True)
     if combine is not None:  # one job for all the files: they become one assembly
         todo = [
             Job(
