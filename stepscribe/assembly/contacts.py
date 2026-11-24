@@ -15,6 +15,8 @@ from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
+from OCP.TopAbs import TopAbs_VERTEX
+from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Shape
 
 from stepscribe import config, timings
@@ -22,7 +24,9 @@ from stepscribe.assembly.tree import InstanceData, to_trsf
 from stepscribe.features.bosses import _is_convex_full_cylinder
 from stepscribe.features.holes import find_bore_faces
 from stepscribe.geometry.occ_utils import (
+    SolidClassifier,
     Vec,
+    as_vertex,
     canonical_dir,
     interior_uv,
     outward_normal,
@@ -342,6 +346,46 @@ def _distance(a: TopoDS_Shape, b: TopoDS_Shape) -> BRepExtrema_DistShapeShape:
     return dss
 
 
+MAX_PENETRATION_PROBES = 8  # vertices of each solid tried, besides the centre of the shared box
+
+
+def _vertex_points(shape: TopoDS_Shape, limit: int) -> list[Vec]:
+    """Up to *limit* vertices of *shape*, spread evenly over its sorted list so the choice is repeatable."""
+    from OCP.BRep import BRep_Tool
+
+    explorer = TopExp_Explorer(shape, TopAbs_VERTEX)
+    pts: list[tuple[float, float, float]] = []
+    while explorer.More():
+        p = BRep_Tool.Pnt_s(as_vertex(explorer.Current()))
+        pts.append((round(p.X(), 6), round(p.Y(), 6), round(p.Z(), 6)))
+        explorer.Next()
+    pts = sorted(set(pts))
+    if len(pts) > limit:
+        pts = [pts[i * len(pts) // limit] for i in range(limit)]
+    return [np.array(p, dtype=float) for p in pts]
+
+
+def _penetrates(a: InstanceData, b: InstanceData) -> bool:
+    """True when one solid reaches inside the other (not merely onto its surface).
+
+    The centre of the shared bounding box and up to eight vertices of each solid are classified against
+    the other solid; a point strictly inside (more than ``LINEAR_TOL`` from the surface) means overlap.
+    Points on the boundary do not count, so a face, an edge or a corner touch is not an overlap."""
+    lo = np.maximum(a.bounds[0], b.bounds[0])
+    hi = np.minimum(a.bounds[1], b.bounds[1])
+    probes_in_b = _vertex_points(a.shape, MAX_PENETRATION_PROBES)
+    probes_in_a = _vertex_points(b.shape, MAX_PENETRATION_PROBES)
+    centre = (lo + hi) / 2.0
+    has_volume = bool(np.all(hi - lo > config.LINEAR_TOL))
+    in_a = SolidClassifier(a.shape, config.LINEAR_TOL)
+    in_b = SolidClassifier(b.shape, config.LINEAR_TOL)
+    if has_volume and (in_a.state(centre) == "in" and in_b.state(centre) == "in"):
+        return True
+    return any(in_b.state(p) == "in" for p in probes_in_b) or any(
+        in_a.state(p) == "in" for p in probes_in_a
+    )
+
+
 def _pair_contacts(a: InstanceData, b: InstanceData, cache: dict[str, PartFaces]) -> list[Contact]:
     shapes = _candidate_shapes(a, b, cache[a.part_id], cache[b.part_id])
     if shapes is None:
@@ -393,8 +437,8 @@ def _pair_contacts(a: InstanceData, b: InstanceData, cache: dict[str, PartFaces]
                 )
             )
         else:
-            # Touching, but not over a face and not as a shaft in a bore: along an edge or at a
-            # point. Telling the two apart took the number of closest-point solutions the solver
+            # Touching, but not over a face and not as a shaft in a bore. Either the solids run into
+            # each other (overlap) or they meet along an edge or at a point. Telling the two apart took the number of closest-point solutions the solver
             # returned, which depends on the thread count, so the same input gave different
             # reports. One kind is the same every time.
             found.append(
@@ -402,7 +446,7 @@ def _pair_contacts(a: InstanceData, b: InstanceData, cache: dict[str, PartFaces]
                     id="",
                     instance_a=a.id,
                     instance_b=b.id,
-                    kind="edge_or_point",
+                    kind="overlap" if _penetrates(a, b) else "edge_or_point",
                     min_distance_mm=dist,
                 )
             )

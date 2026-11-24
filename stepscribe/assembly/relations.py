@@ -219,6 +219,15 @@ def build_relations(
                     f"{name[ca.id]} {word['near_miss']} {name[cb.id]}.",
                     conf,
                 )
+            elif c.kind == "overlap":
+                add(
+                    "adjacent_to",
+                    ca.id,
+                    cb.id,
+                    [c.id],
+                    f"{name[ca.id]} and {name[cb.id]} overlap (the volume is measured with --check-interference).",
+                    conf,
+                )
             else:
                 add(
                     "adjacent_to",
