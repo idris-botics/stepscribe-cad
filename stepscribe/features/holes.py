@@ -797,6 +797,89 @@ def edge_distance_segment(
     return np.array([a.X(), a.Y(), a.Z()]), np.array([b.X(), b.Y(), b.Z()])
 
 
+# ---------------------------------------------------------------- 7.8 the wall between neighbouring holes
+WEB_MAX_HOLES = (
+    400  # more holes than this in one part: the pairwise measurement is skipped (O(n^2))
+)
+WEB_COAXIAL_TOL = (
+    0.1  # mm: parallel bores whose axis lines are this close are one line, not neighbours
+)
+INTERSECTS_WARNING = "intersects another bore"
+
+
+def _segment_distance(p0: Vec, p1: Vec, q0: Vec, q1: Vec) -> float:
+    """Shortest distance between the segments p0-p1 and q0-q1 (closest points on both, clamped to the ends)."""
+    d1, d2, r = p1 - p0, q1 - q0, p0 - q0
+    a, e, f = float(d1 @ d1), float(d2 @ d2), float(d2 @ r)
+    eps = 1e-12
+    if a <= eps and e <= eps:
+        return float(np.linalg.norm(r))
+    if a <= eps:
+        s, t = 0.0, min(max(f / e, 0.0), 1.0)
+    else:
+        c = float(d1 @ r)
+        if e <= eps:
+            s, t = min(max(-c / a, 0.0), 1.0), 0.0
+        else:
+            b = float(d1 @ d2)
+            denom = a * e - b * b
+            s = min(max((b * f - c * e) / denom, 0.0), 1.0) if denom > eps else 0.0
+            t = (b * s + f) / e
+            if t < 0.0:
+                t, s = 0.0, min(max(-c / a, 0.0), 1.0)
+            elif t > 1.0:
+                t, s = 1.0, min(max((b - c) / a, 0.0), 1.0)
+    return float(np.linalg.norm((p0 + d1 * s) - (q0 + d2 * t)))
+
+
+def _hole_segment(h: Hole) -> tuple[Vec, Vec]:
+    o = np.array([h.axis.origin.x, h.axis.origin.y, h.axis.origin.z])
+    d = np.array([h.axis.direction.x, h.axis.direction.y, h.axis.direction.z])
+    return o, o + d * float(h.depth_mm or 0.0)
+
+
+def hole_pair_webs(holes: list[Hole]) -> list[tuple[Hole, Hole, float, bool]]:
+    """(hole, hole, wall between the bores in mm, bores run into each other) for every pair of one part.
+
+    The wall is the distance between the two axis segments (entry point to the end of the bore) minus both
+    radii, never below 0. Bores that share one axis line (the same line drilled from two sides) are not
+    neighbours and are left out."""
+    segs = [_hole_segment(h) for h in holes]
+    out: list[tuple[Hole, Hole, float, bool]] = []
+    for i in range(len(holes)):
+        for j in range(i + 1, len(holes)):
+            (a0, a1), (b0, b1) = segs[i], segs[j]
+            da, db = a1 - a0, b1 - b0
+            na, nb = float(np.linalg.norm(da)), float(np.linalg.norm(db))
+            if na > 0 and nb > 0 and abs(float(da @ db)) / (na * nb) > 1 - 1e-9:
+                off = b0 - a0
+                u = da / na
+                if float(np.linalg.norm(off - u * float(off @ u))) < WEB_COAXIAL_TOL:
+                    continue
+            raw = (
+                _segment_distance(a0, a1, b0, b1)
+                - holes[i].diameter_mm / 2
+                - holes[j].diameter_mm / 2
+            )
+            out.append((holes[i], holes[j], max(raw, 0.0), raw < -config.LINEAR_TOL))
+    return out
+
+
+def compute_hole_webs(part: PartGeom, holes: list[Hole]) -> None:
+    """Set each hole's ``web_to_next_hole_mm`` and warn on bores that run into each other."""
+    if len(holes) < 2:
+        return
+    if len(holes) > WEB_MAX_HOLES:
+        part.warnings.append(f"wall between holes skipped: more than {WEB_MAX_HOLES} holes")
+        return
+    for a, b, web, runs_in in hole_pair_webs(holes):
+        for h in (a, b):
+            if h.web_to_next_hole_mm is None or web < h.web_to_next_hole_mm:
+                h.web_to_next_hole_mm = round(web, 4)
+            if runs_in and INTERSECTS_WARNING not in " ".join(h.warnings):
+                h.warnings.append(INTERSECTS_WARNING)
+
+
 # ---------------------------------------------------------------- public entry point
 def assign_ids(holes: list[Hole]) -> list[Hole]:
     """Stable IDs H001... sorted by (axis, rounded entry point, diameter): Rule 6.4."""
@@ -832,4 +915,5 @@ def detect_holes(part: PartGeom) -> list[Hole]:
     for hole_id, thread in detect_threads(part, holes).items():
         next(h for h in holes if h.id == hole_id).thread = thread
     compute_edge_distances(part, holes)
+    compute_hole_webs(part, holes)
     return holes

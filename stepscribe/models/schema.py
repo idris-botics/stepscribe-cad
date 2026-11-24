@@ -180,12 +180,15 @@ class Hole(_M):
     warnings: list[str] = Field(default_factory=list)
     counterbore_flat: CounterboreFlat | None = None
     thread: ModelledThread | None = None  # absent unless the CAD models the thread
+    # the thinnest wall to another bore of the same part (axis distance minus both radii, 0 when the bores run
+    # into each other); absent for a part with a single hole
+    web_to_next_hole_mm: float | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_optional(self, handler: Any) -> dict[str, Any]:
-        """report.json carries ``counterbore_flat`` and ``thread`` only where they apply."""
+        """report.json carries ``counterbore_flat``, ``thread`` and ``web_to_next_hole_mm`` only where they apply."""
         data: dict[str, Any] = handler(self)
-        for key in ("counterbore_flat", "thread"):
+        for key in ("counterbore_flat", "thread", "web_to_next_hole_mm"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
