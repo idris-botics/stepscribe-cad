@@ -19,6 +19,7 @@ from stepscribe.describe.budget import PackSections, compose_budgeted, rank_part
 from stepscribe.describe.part_describer import level1, level1_short, level2_context
 from stepscribe.io.multi import FILE_NOTE_MARKERS
 from stepscribe.io.report_writer import write_report
+from stepscribe.io.step_text import NON_UTF8_WARNING
 from stepscribe.models.schema import Part, Report
 from stepscribe.pack.design_context import context_text, load_context
 from stepscribe.pack.meshes import DEFAULT_MAX_TRIANGLES, write_link_meshes
@@ -323,6 +324,7 @@ def write_pack_build(
             sources=report.sources,
             frame_hedge=frame_hedge(report.warnings),
             file_notes=[w for w in report.warnings if any(m in w for m in FILE_NOTE_MARKERS)],
+            name_warning=next((w for w in report.warnings if NON_UTF8_WARNING in w), None),
             unconnected_groups=_unconnected_groups(report),
             images_not_drawn=[
                 w.removeprefix("image not drawn: ")
