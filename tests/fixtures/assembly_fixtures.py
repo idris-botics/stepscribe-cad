@@ -70,6 +70,14 @@ def write_assembly(
     return path
 
 
+def placed(root: Node, place: Location | None) -> Node:
+    """The same tree with every direct child moved by *place* (a rigid motion of the whole assembly)."""
+    if place is None:
+        return root
+    kids = [Node(c.name, c.proto, place * c.loc, c.children) for c in root.children]
+    return Node(root.name, root.proto, root.loc, kids)
+
+
 def _plate(with_holes: bool = True) -> Shape:
     p = Box(60, 60, 5)
     if with_holes:
@@ -79,7 +87,7 @@ def _plate(with_holes: bool = True) -> Shape:
     return p
 
 
-def two_plates_assembly(out: Path = FIXTURE_DIR) -> Path:
+def two_plates_assembly(out: Path = FIXTURE_DIR, place: Location | None = None) -> Path:
     """One 'Plate' prototype used twice: BasePlate, and TopPlate resting on it (grip 10, 4 joints)."""
     root = Node(
         "TwoPlates",
@@ -88,7 +96,9 @@ def two_plates_assembly(out: Path = FIXTURE_DIR) -> Path:
             Node("TopPlate", "Plate", Location((0, 0, 5))),
         ],
     )
-    return write_assembly(out / "two_plates_assembly.step", {"Plate": _plate()}, root)
+    return write_assembly(
+        out / "two_plates_assembly.step", {"Plate": _plate()}, placed(root, place)
+    )
 
 
 def plates_with_clip_assembly(out: Path = FIXTURE_DIR) -> Path:
@@ -258,7 +268,7 @@ def shaft_in_bearing_assembly(out: Path = FIXTURE_DIR) -> Path:
     )
 
 
-def nested_assembly(out: Path = FIXTURE_DIR) -> Path:
+def nested_assembly(out: Path = FIXTURE_DIR, place: Location | None = None) -> Path:
     """Robot > Arm > Gripper > Finger x2, with translated and rotated levels."""
     finger = Box(10, 4, 20)
     base = Box(40, 40, 10)
@@ -272,7 +282,9 @@ def nested_assembly(out: Path = FIXTURE_DIR) -> Path:
     )
     arm = Node("Arm", loc=Pos(100, 0, 0) * Rot(0, 0, 90), children=[inner])
     root = Node("Robot", children=[Node("Base", "Base", Location()), arm])
-    return write_assembly(out / "nested_assembly.step", {"Finger": finger, "Base": base}, root)
+    return write_assembly(
+        out / "nested_assembly.step", {"Finger": finger, "Base": base}, placed(root, place)
+    )
 
 
 def _groove_base() -> Shape:
