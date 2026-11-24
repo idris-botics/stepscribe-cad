@@ -1415,6 +1415,18 @@
             }
           ],
           "default": null
+        },
+        "web_to_next_hole_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Web To Next Hole Mm"
         }
       },
       "required": [

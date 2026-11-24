@@ -221,6 +221,51 @@ def edge_distance(part: Part, label: str, geom=None) -> list[WeakSpot]:  # type:
     return out
 
 
+def hole_web(part: Part, label: str) -> list[WeakSpot]:
+    """A thin wall between two bores of one part: below the edge-distance factor times the smaller diameter."""
+    from stepscribe.features.holes import hole_pair_webs
+
+    cfg = rules()["edge_distance"]
+    if part.likely_purchased_hardware or len(part.holes) < 2:
+        return []
+    proc, why = top_process(part)
+    factor = float(cfg["fdm_factor"] if proc in PLASTIC else cfg["metal_factor"])
+    thin: list[tuple[float, float, Hole, Hole, bool]] = []
+    for a, b, web, runs_in in hole_pair_webs(part.holes):
+        if max(a.diameter_mm, b.diameter_mm) > float(cfg["max_hole_diameter_mm"]):
+            continue
+        need = factor * min(a.diameter_mm, b.diameter_mm)
+        if web < need:
+            thin.append((web / need, web, a, b, runs_in))
+    thin.sort(key=lambda t: (t[0], t[2].id, t[3].id))
+    out = []
+    for ratio, web, a, b, runs_in in thin[:5]:  # the five thinnest per part
+        need = factor * min(a.diameter_mm, b.diameter_mm)
+        if runs_in:
+            msg = f"Holes {a.id} and {b.id} on {label} intersect: the bores run into each other"
+            fix = "move the holes apart"
+        else:
+            msg = (
+                f"Holes {a.id} and {b.id} on {label} are {fmt(web, 2)} mm apart (wall between the bores); "
+                f"{_guideline_name(proc)} is {fmt(factor, 1)} x the smaller diameter = {fmt(need, 1)} mm"
+            )
+            fix = f"leave at least {fmt(need, 1)} mm between the bores (move a hole {fmt(need - web, 1)} mm)"
+        out.append(
+            _spot(
+                _sev(ratio),
+                "edge_distance",
+                [part.id, a.id, b.id],
+                msg + process_tag(part),
+                fix,
+                web,
+                need,
+                "mm",
+                _edge_assumption(proc, why),
+            )
+        )
+    return out
+
+
 def cutout_web(part: Part, label: str) -> list[WeakSpot]:
     """Thin bridges between a cut-out and the outline or another opening."""
     cfg = rules()["cutout_web"]
@@ -725,6 +770,7 @@ def find_weak_spots(
         part = ap.part
         label = f"{part.id} ({part.name})"
         spots += edge_distance(part, label, ap.geom)
+        spots += hole_web(part, label)
         spots += cutout_web(part, label)
         spots += thin_wall(part, label)
         carrying = asm is None or part.id in on_path_parts
