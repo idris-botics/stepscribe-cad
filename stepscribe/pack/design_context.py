@@ -32,7 +32,7 @@ parts:                 # per-part material override, keyed by part name as shown
 #     "hole@12.5, 3, 0": "screw into the lid"   # ... or kind@x,y,z (hole, cutout, slot, boss; part axes, mm)
 # components:        # parts inside the design that are not in the STEP file; every number is yours (mm)
 #   - name: main board
-#     kind: board                 # board, connector, switch, button, display or other
+#     kind: board                 # board, connector, switch, button, display, battery, motor, servo, sensor or other
 #     size_mm: [40.0, 22.0, 1.6]  # width, length, thickness
 #     z_bottom_mm: 3.0            # underside above the floor of the recess
 #     tallest_part_mm: 4.5        # the tallest thing on the board, above its top face
