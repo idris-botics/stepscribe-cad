@@ -14,6 +14,7 @@ from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
+from OCP.gp import gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.TopAbs import TopAbs_VERTEX
 from OCP.TopExp import TopExp_Explorer
@@ -137,10 +138,19 @@ def part_faces(geom: PartGeom) -> PartFaces:
     return pf
 
 
-def _overlap(a: InstanceData, b: InstanceData, fa: int, fb: int) -> tuple[float, Vec]:
-    """(area, centroid) of the overlap of two planar faces, in the assembly frame."""
+def _overlap(
+    a: InstanceData, b: InstanceData, fa: int, fb: int, shift: Vec | None = None
+) -> tuple[float, Vec]:
+    """(area, centroid) of the overlap of two planar faces, in the assembly frame.
+
+    *shift* moves B's face along the normal onto A's plane first: two faces a small gap apart share no
+    surface, so the boolean common of them is empty, but their overlap in projection is the contact area."""
     face_a = transform_shape(a.ap.geom.table.faces[fa].face, to_trsf(a.matrix))
     face_b = transform_shape(b.ap.geom.table.faces[fb].face, to_trsf(b.matrix))
+    if shift is not None:
+        move = gp_Trsf()
+        move.SetTranslation(gp_Vec(float(shift[0]), float(shift[1]), float(shift[2])))
+        face_b = transform_shape(face_b, move)
     common = BRepAlgoAPI_Common(face_a, face_b)
     if not common.IsDone():
         return 0.0, np.zeros(3)
@@ -171,7 +181,9 @@ def planar_contact_detail(
     weighted = np.zeros(3)
     best: tuple[float, Vec] | None = None
     for i, j in pairs[:MAX_FACE_PAIRS]:
-        area, centre = _overlap(a, b, fa.planes[i].index, fb.planes[j].index)
+        gap = float(off[i, j])  # signed distance of B's plane from A's plane, along A's normal
+        shift = -gap * na[i] if abs(gap) > config.LINEAR_TOL else None
+        area, centre = _overlap(a, b, fa.planes[i].index, fb.planes[j].index, shift)
         if area > MIN_CONTACT_AREA:
             total += area
             weighted += area * centre
