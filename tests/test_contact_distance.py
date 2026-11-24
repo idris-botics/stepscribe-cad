@@ -80,3 +80,47 @@ def test_contact_kind_at_the_tolerance_boundaries(tmp_path: Path, gap: float) ->
     touching = old_distance < TOL
     assert (contacts[0].kind != "near_miss") == touching
     assert contacts[0].min_distance_mm == pytest.approx(old_distance, abs=0)
+
+
+# ---------------------------------------------------------------- T005: a small gap is still a planar contact
+def _gap_contact(tmp: Path, gap: float, dx: float = 0.0):  # type: ignore[no-untyped-def]
+    plate = Box(20, 20, 10)
+    root = Node(
+        "Pair",
+        children=[
+            Node("Lower", "plate", Location()),
+            Node("Upper", "plate", Location((dx, 0, 10 + gap))),
+        ],
+    )
+    path = write_assembly(tmp / f"g_{gap:.4f}_{dx:.1f}.step", {"plate": plate}, root)
+    asm = analyze_full(path, AnalyzeOptions(understanding=False)).report.assembly
+    assert asm is not None
+    return asm
+
+
+def test_parallel_faces_004_apart_are_a_planar_contact_with_the_gap_stated(tmp_path: Path) -> None:
+    asm = _gap_contact(tmp_path, 0.04)
+    assert [c.kind for c in asm.contacts] == ["planar_face"]
+    c = asm.contacts[0]
+    assert c.min_distance_mm == pytest.approx(0.04, abs=1e-6)
+    assert c.contact_area_mm2 == pytest.approx(400.0, rel=0.01)
+    sentence = next(r.sentence for r in asm.relations if r.predicate in ("rests_on", "adjacent_to"))
+    assert "400.0 mm²" in sentence and "gap 0.04 mm" in sentence
+
+
+def test_a_gap_above_the_tolerance_is_still_a_near_miss(tmp_path: Path) -> None:
+    asm = _gap_contact(tmp_path, 0.06)
+    assert [c.kind for c in asm.contacts] == ["near_miss"]
+
+
+def test_a_zero_gap_planar_contact_is_unchanged_and_names_no_gap(tmp_path: Path) -> None:
+    asm = _gap_contact(tmp_path, 0.0)
+    assert [c.kind for c in asm.contacts] == ["planar_face"]
+    assert asm.contacts[0].contact_area_mm2 == pytest.approx(400.0, rel=0.01)
+    sentence = next(r.sentence for r in asm.relations if r.predicate in ("rests_on", "adjacent_to"))
+    assert "gap" not in sentence
+
+
+def test_faces_004_apart_that_do_not_overlap_in_projection_are_not_planar(tmp_path: Path) -> None:
+    asm = _gap_contact(tmp_path, 0.04, dx=30.0)
+    assert not [c for c in asm.contacts if c.kind == "planar_face"]

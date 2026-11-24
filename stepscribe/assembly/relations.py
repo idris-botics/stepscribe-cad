@@ -13,6 +13,7 @@ import numpy as np
 
 from stepscribe.assembly.spatial import axis_vector
 from stepscribe.assembly.tree import InstanceData
+from stepscribe.config import LINEAR_TOL
 from stepscribe.describe.phrases import fmt
 from stepscribe.geometry.occ_utils import angle_between
 from stepscribe.models.schema import Contact, FastenerJoint, Relation
@@ -158,13 +159,14 @@ def build_relations(
         key = frozenset((ca.id, cb.id))
         if c.kind == "planar_face" and c.normal is not None:
             n = np.array([c.normal.x, c.normal.y, c.normal.z])
+            gap = f", gap {fmt(c.min_distance_mm, 2)} mm" if c.min_distance_mm > LINEAR_TOL else ""
             if angle_between(n, -up_vec) <= REST_ANGLE_DEG:
                 add(
                     "rests_on",
                     ca.id,
                     cb.id,
                     [c.id],
-                    f"{name[ca.id]} rests on {name[cb.id]} (planar contact {fmt(c.contact_area_mm2 or 0.0)} mm²).",
+                    f"{name[ca.id]} rests on {name[cb.id]} (planar contact {fmt(c.contact_area_mm2 or 0.0)} mm²{gap}).",
                     CONTACT_CONF,
                 )
                 related.add(key)
@@ -175,7 +177,7 @@ def build_relations(
                     cb.id,
                     ca.id,
                     [c.id],
-                    f"{name[cb.id]} rests on {name[ca.id]} (planar contact {fmt(c.contact_area_mm2 or 0.0)} mm²).",
+                    f"{name[cb.id]} rests on {name[ca.id]} (planar contact {fmt(c.contact_area_mm2 or 0.0)} mm²{gap}).",
                     CONTACT_CONF,
                 )
                 related.add(key)
@@ -185,7 +187,7 @@ def build_relations(
                 ca.id,
                 cb.id,
                 [c.id],
-                f"{name[ca.id]} touches {name[cb.id]} along a planar face ({fmt(c.contact_area_mm2 or 0.0)} mm²).",
+                f"{name[ca.id]} touches {name[cb.id]} along a planar face ({fmt(c.contact_area_mm2 or 0.0)} mm²{gap}).",
                 CONTACT_CONF,
             )
         elif c.kind == "cylindrical_fit":
