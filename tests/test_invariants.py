@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 import pytest
+from assembly_fixtures import nested_assembly, two_plates_assembly
+from build123d import Pos, Rot
 
 from stepscribe.analysis import AnalyzeOptions
 from stepscribe.api import analyze_full
@@ -207,3 +209,45 @@ def test_analysis_is_repeatable(step_files: dict[str, Path], reports, model: str
     first = reports(model).model_dump_json()
     second = analyze_full(step_files[model], OPTIONS).report.model_dump_json()
     assert first == second
+
+
+# --- a rigid motion of the whole assembly changes no measurement -------------------------------
+
+_MOTION = Rot(20, 35, 50) * Pos(120, -45, 70)  # one fixed rotation and offset
+
+
+def _summary(report: Report) -> dict[str, Any]:
+    """The measurements that do not depend on where the assembly sits, sorted so order is moot."""
+    asm = report.assembly
+    assert asm is not None
+    parts = {p.id: p for p in report.parts}
+    robot = build_robot(report)
+    return {
+        "volumes": sorted(round(p.mass.volume_mm3, 3) for p in report.parts),
+        "holes": sorted(
+            (p.name, round(h.diameter_mm, 3), h.is_through) for p in report.parts for h in p.holes
+        ),
+        "contacts": sorted(
+            (parts[{i.id: i for i in asm.instances}[c.instance_a].part_id].name, c.kind)
+            for c in asm.contacts
+        ),
+        "joints": sorted(j["type"] for j in (robot or {}).get("joints", [])),
+        "link_masses": sorted(
+            round(ln["mass_g"], 4) for ln in (robot or {}).get("links", []) if ln["mass_g"]
+        ),
+    }
+
+
+@pytest.mark.parametrize("fixture", [two_plates_assembly, nested_assembly])
+def test_rigid_motion_does_not_change_the_measurements(  # type: ignore[no-untyped-def]
+    step_files: dict[str, Path], reports, tmp_path: Path, fixture
+) -> None:
+    name = fixture.__name__
+    moved = fixture(tmp_path, place=_MOTION)
+    after = analyze_full(moved, OPTIONS).report
+    before = reports(name)
+    assert _summary(after) == _summary(before)
+    assert [c.kind for c in after.assembly.contacts].count("planar_face") == [  # type: ignore[union-attr]
+        c.kind
+        for c in before.assembly.contacts  # type: ignore[union-attr]
+    ].count("planar_face")
