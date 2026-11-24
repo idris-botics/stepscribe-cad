@@ -1,4 +1,5 @@
-> Historical note for the 2.0.0 release; not current.
+> **Archived.** A working note for the 2.0.0 release, kept for the record. It is not current: line numbers, versions and
+> the schema number below are as they were then. Moved to `docs/archive/` instead of being deleted.
 
 # Release 2.0.0: preparation notes (nothing is bumped)
 
