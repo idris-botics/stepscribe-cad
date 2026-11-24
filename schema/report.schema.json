@@ -477,6 +477,7 @@
             "planar_face",
             "cylindrical_fit",
             "edge_or_point",
+            "overlap",
             "near_miss"
           ],
           "title": "Kind",
