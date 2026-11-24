@@ -1,0 +1,18 @@
+name: Dependency audit (weekly)
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"  # Mondays, 05:17 UTC
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev,mcp,llm,robot]"
+      - name: pip-audit (blocking; ignores need a reason and an expiry in audit-ignore.txt)
+        run: python scripts/audit_gate.py

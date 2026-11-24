@@ -20,7 +20,7 @@ jobs:
         # macOS runners are scarce and slow, so a pull request runs Linux and Windows; macOS runs
         # on every push to main and build/** and on demand (workflow_dispatch), before a release.
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
-        python: ["3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -34,9 +34,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
       - run: python -m pip install -e ".[dev,mcp,llm]"
-      - name: Dependency audit (a warning for now; make it blocking once it is clean)
-        run: pip-audit --skip-editable
-        continue-on-error: true
+      - name: Dependency audit (blocking; ignores need a reason and an expiry in audit-ignore.txt)
+        run: python scripts/audit_gate.py
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy stepscribe
@@ -57,7 +56,7 @@ jobs:
       matrix:
         # as the test job: macOS on pushes to main / build/** and on demand, not on pull requests
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
-        python: ["3.11", "3.12", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     env:
       STEPSCRIBE_REQUIRE_ROBOT: "1"
@@ -71,9 +70,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev,robot]"
-      - name: Dependency audit with the robot extra installed (a warning for now, like the main audit)
-        run: pip-audit --skip-editable
-        continue-on-error: true
+      - name: Dependency audit with the robot extra installed (blocking, like the main audit)
+        run: python scripts/audit_gate.py
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}pytest -q -p no:cacheprovider --junitxml=junit.xml tests/test_robot_libs.py tests/test_robot_validate.py
       - name: The robot tests must have run, not been skipped
         if: always()

@@ -2,7 +2,7 @@
 
 Nothing is tagged, bumped or uploaded to PyPI until every line below is true.
 
-1. `release/v2` is green on Ubuntu, Windows **and macOS** for Python 3.11, 3.12 and 3.13. Pull requests run
+1. `release/v2` is green on Ubuntu, Windows **and macOS** for Python 3.11, 3.12, 3.13 and 3.14. Pull requests run
    Ubuntu and Windows only (macOS runners are slow); run the full matrix by hand:
    `gh workflow run ci.yml --ref release/v2`, then check every job (`test` and `robot`, nine each,
    and `isolated-build`).
