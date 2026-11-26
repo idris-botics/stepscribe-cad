@@ -264,7 +264,7 @@ def urdf_is_a_tree(robot: dict[str, Any] | None, urdf_text: str | None) -> Check
 
     urdf = parse_urdf(urdf_text if urdf_text is not None else build_urdf(robot))
     problems: list[str] = []
-    children = [j.child for j in urdf.joints]
+    children = [str(j.child) for j in urdf.joints]
     problems += [f"link {d} has two parents" for d in _repeats(children)]
     problems += [
         f"{f.code}: {f.message}"
