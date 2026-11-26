@@ -400,6 +400,9 @@ def write_pack_build(
     text, detailed, short = compose_budgeted(sections, budget_tokens, header)
     put("context_pack.md", text)
     write_report(report, folder / "data" / "report.json", config.FLOAT_PRECISION)
+    from stepscribe.pack.bom_csv import write_bom_csv
+
+    write_bom_csv(report, folder / "data" / "bom.csv")  # an assembly only
     # the robot files come last: if one of them fails, the text pack above is already complete
     from stepscribe.pack.robot import robot_json
 

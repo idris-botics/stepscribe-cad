@@ -355,6 +355,8 @@ def export(
 
     (folder / "data").mkdir(exist_ok=True)
     shutil.copyfile(pack / "data" / "report.json", folder / "data" / "report.json")
+    if (pack / "data" / "bom.csv").is_file():
+        shutil.copyfile(pack / "data" / "bom.csv", folder / "data" / "bom.csv")
     put("data/report.schema.json", json.dumps(json_schema(), indent=2, sort_keys=True))
     if context_file and Path(context_file).is_file():
         shutil.copyfile(context_file, folder / "data" / "design_context.yaml")
@@ -516,6 +518,7 @@ _PURPOSE = {
     "manifest.json": "This list, machine readable.",
     "report.json": "The complete measured report (all numbers).",
     "report.schema.json": "JSON Schema of report.json.",
+    "bom.csv": "The bill of materials, one row per part, for a spreadsheet.",
     "design_context.yaml": "The designer's intent and answers.",
 }
 
