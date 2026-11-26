@@ -27,8 +27,10 @@ def _footprint_overlap(a: dict[str, Any], b: dict[str, Any]) -> float:
     return max(w, 0.0) * max(d, 0.0)
 
 
-def make(seed: int, out_dir: Path) -> tuple[Path, dict[str, Any]]:
-    """Build the stack for *seed* in *out_dir*; return the STEP path and the truth."""
+def make(seed: int, out_dir: Path, reverse: bool = False) -> tuple[Path, dict[str, Any]]:
+    """Build the stack for *seed* in *out_dir*; return the STEP path and the truth.
+
+    *reverse* writes the instances in the opposite order; the truth does not change."""
     rng = random.Random(seed)
     case = SPECIAL.get(seed)
     n = rng.randint(2, 4)
@@ -65,7 +67,7 @@ def make(seed: int, out_dir: Path) -> tuple[Path, dict[str, Any]]:
                 b["proto"],
                 Location((b["x"] + b["w"] / 2, b["y"] + b["d"] / 2, b["z"] + b["h"] / 2)),
             )
-            for b in boxes
+            for b in (reversed(boxes) if reverse else boxes)
         ],
     )
     pairs = [

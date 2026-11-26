@@ -13,7 +13,7 @@ import random
 from pathlib import Path
 from typing import Any
 
-from build123d import Box, Cylinder, Pos, export_step
+from build123d import Box, Cylinder, Location, Pos, export_step
 
 DIAMETERS = [
     2.2,
@@ -55,8 +55,10 @@ def _truth_for(holes: list[dict[str, Any]], lx: float, ly: float, t: float) -> N
         h["web_to_next_hole_mm"] = min(webs) if webs else None
 
 
-def make(seed: int, out_dir: Path) -> tuple[Path, dict[str, Any]]:
-    """Build the plate for *seed* in *out_dir*; return the STEP path and the truth."""
+def make(seed: int, out_dir: Path, place: Location | None = None) -> tuple[Path, dict[str, Any]]:
+    """Build the plate for *seed* in *out_dir*; return the STEP path and the truth.
+
+    *place* moves the finished plate rigidly; the truth stays in the plate's own frame."""
     rng = random.Random(seed)
     lx, ly = rng.choice([60.0, 80.0, 100.0]), rng.choice([40.0, 50.0, 70.0])
     t = float(rng.randint(2, 20))
@@ -95,6 +97,8 @@ def make(seed: int, out_dir: Path) -> tuple[Path, dict[str, Any]]:
         cutter = Cylinder(h["diameter_mm"] / 2, h["depth_mm"] + (2.0 if h["through"] else 0.0))
         z_top = t / 2 + (1.0 if h["through"] else 0.0)
         plate = plate - Pos(h["x"], h["y"], z_top - cutter.bounding_box().size.Z / 2) * cutter
+    if place is not None:
+        plate = place * plate
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"plate_{seed:03d}.step"
     export_step(plate, str(path))

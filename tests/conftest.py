@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from functools import cache
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck, settings
 
 ROOT = Path(__file__).parent
 sys.path.insert(0, str(ROOT / "fixtures"))
@@ -27,6 +29,19 @@ from stepscribe.analysis import AnalyzeOptions  # noqa: E402
 from stepscribe.api import Analysis, analyze_full  # noqa: E402
 
 GOLDEN_DIR = ROOT / "golden"
+
+# Property tests (D8): every example builds and analyses a STEP file, so the budget is small and there is no deadline.
+# In CI the examples are derandomized: the same run every time, so a red build is never a lucky draw.
+# A random run for a nightly search: ``pytest --hypothesis-profile=search``.
+_QUIET = [HealthCheck.too_slow, HealthCheck.function_scoped_fixture]
+settings.register_profile("default", max_examples=6, deadline=None, suppress_health_check=_QUIET)
+settings.register_profile(
+    "ci", parent=settings.get_profile("default"), derandomize=True, print_blob=True
+)
+settings.register_profile(
+    "search", max_examples=60, deadline=None, suppress_health_check=_QUIET, print_blob=True
+)
+settings.load_profile("ci" if os.environ.get("CI") else "default")
 
 
 def _slow_ids() -> set[str]:
