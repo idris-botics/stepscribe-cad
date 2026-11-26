@@ -178,3 +178,32 @@ def test_wheels_and_pulleys_get_no_edge_distance_spot(analyses) -> None:  # type
         if p.id in w.refs
     }
     assert not cited & {"Wheel", "PulleySmall"}, cited
+
+
+# ------------------------------------------------------------------------------ T064: a frame whose joints are not modelled
+def test_a_part_that_touches_another_is_info_and_one_that_floats_is_high(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from assembly_fixtures import Node, write_assembly
+    from build123d import Box, Location, Pos
+
+    protos = {"Base": Box(100, 100, 10), "Tube": Box(10, 10, 60), "Far": Box(20, 20, 20)}
+    root = Node(
+        "frame",
+        children=[
+            Node("Base", "Base", Location()),
+            Node("Corner", "Tube", Pos(55, 55, 35)),  # touches the base at one vertical edge only
+            Node("Far", "Far", Pos(300, 0, 10)),  # touches nothing
+            Node("Gap", "Tube", Pos(60, 0, 35)),  # 5 mm from the base
+            Node("Standing", "Tube", Pos(0, 0, 35)),  # stands on the base: a planar rest
+        ],
+    )
+    a = analyze_full(write_assembly(tmp_path / "frame.step", protos, root), AnalyzeOptions())
+    asm = a.report.assembly
+    assert asm is not None
+    ids = {i.path.split("/")[-1]: i.id for i in asm.instances}
+    spots = {w.refs[0]: w for w in _spots(a, "floating_part")}
+    assert spots[ids["Corner"]].severity == "info" and "touches" in spots[ids["Corner"]].message
+    assert "weld" in spots[ids["Corner"]].message
+    for name in ("Far", "Gap"):
+        assert spots[ids[name]].severity == "high", name
+        assert "touches no other part" in spots[ids[name]].message
+    assert ids["Standing"] not in spots

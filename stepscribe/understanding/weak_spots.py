@@ -382,7 +382,10 @@ def sharp_corners(part: Part, geom, label: str, load_bearing: bool) -> list[Weak
     ]
 
 
-def floating_parts(model: KinematicModel, ctx: KinContext) -> list[WeakSpot]:
+def floating_parts(model: KinematicModel, ctx: KinContext, asm=None) -> list[WeakSpot]:  # type: ignore[no-untyped-def]
+    """A group of parts with no fastener, pivot or joint evidence. It is "high" when nothing touches the group and
+    "info" when it touches another part (an overlap, a face, an edge): a weld, a bracket or a joint that is simply
+    not modelled looks the same, and a high alarm on every frame is noise."""
     out = []
     # "ground link" only where the file or the designer names it; otherwise it is the tool's own pick
     # (the lowest or widest group), which a reader of a plain assembly would not recognise
@@ -397,12 +400,33 @@ def floating_parts(model: KinematicModel, ctx: KinContext) -> list[WeakSpot]:
         if link.id not in model.floating_groups:
             continue
         names = ", ".join(f"{i} ({ctx.by_id[i].name})" for i in link.instance_ids[:4])
+        mine = set(link.instance_ids)
+        touching = sorted(
+            {
+                other
+                for c in (asm.contacts if asm is not None else [])
+                if c.kind != "near_miss"
+                for here, other in ((c.instance_a, c.instance_b), (c.instance_b, c.instance_a))
+                if here in mine and other not in mine
+            }
+        )
+        if touching:
+            out.append(
+                _spot(
+                    "info",
+                    "floating_part",
+                    list(link.instance_ids),
+                    f"{link.id} ({names}) touches {', '.join(touching[:4])} but has no fastener, pivot or joint evidence linking it to {anchor}: a weld, a bracket or a joint may simply not be modelled",
+                    "if this part is meant to be fixed, check that its fixing is modelled; otherwise nothing is needed",
+                )
+            )
+            continue
         out.append(
             _spot(
                 "high",
                 "floating_part",
                 list(link.instance_ids),
-                f"{link.id} ({names}) has no fastener, pivot or joint evidence linking it to {anchor} (it may still touch other parts): fasteners or mates may be missing in the CAD",
+                f"{link.id} ({names}) has no fastener, pivot or joint evidence linking it to {anchor} and touches no other part: fasteners or mates may be missing in the CAD",
                 "check that this part is bolted or mated, or that its pivot is modelled",
             )
         )
@@ -776,7 +800,7 @@ def find_weak_spots(
         carrying = asm is None or part.id in on_path_parts
         spots += sharp_corners(part, ap.geom, label, carrying)
     if asm is not None and model is not None and ctx is not None and load is not None:
-        spots += floating_parts(model, ctx)
+        spots += floating_parts(model, ctx, asm)
         spots += interferences(asm)
         spots += single_fasteners(load, ctx)
         spots += cantilevers(load, ctx, asm)
