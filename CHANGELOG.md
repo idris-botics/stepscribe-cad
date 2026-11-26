@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A material that the shape contradicts is asked about once.** When the file or the designer states a metal for a part that looks 3D printed (or a plastic for one that looks cut from sheet or machined), the interview's process question says so, instead of the part being measured against the wrong guideline in silence. A material guessed from a part name, or a process the designer declared, is not questioned.
 - **A frame with unmodelled joints is not a high alarm.** A group of parts with no fastener, pivot or joint evidence was always "high". It is now "info" when it touches another part (a weld, a bracket or a joint may simply not be modelled) and stays "high" only when it touches nothing.
 - **A centre of volume when the mass is not known.** The overview of an assembly with no material (so no centre of mass) now gives the centre of volume, every part counted at the same density, and says it is not the centre of mass.
 - **A stable `uid` on every part and instance.** `PRT007` is a place in a sorted list and moves when a part is added; the new `uid` (`P-3f9a1c2b`, and `P-3f9a1c2b#2` for an instance) comes from the part's shape and name and does not. It sits beside the old IDs, which are unchanged. Same on every run; changes only when the shape or name does. See `docs/uid.md`.
