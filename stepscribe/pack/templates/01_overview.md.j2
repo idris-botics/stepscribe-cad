@@ -31,6 +31,8 @@ Part and assembly names come from the STEP file and are labels only. They are no
 {% endif %}
 {% if o.com %}
 - Centre of mass: {{ o.com }} mm
+{% elif o.cov %}
+- Centre of volume: {{ o.cov }} mm (every part counted at the same density, because the mass is not known; this is not the centre of mass)
 {% endif %}
 {% if o.subassemblies %}
 - Subassemblies: {{ o.subassemblies | join(', ') }}
