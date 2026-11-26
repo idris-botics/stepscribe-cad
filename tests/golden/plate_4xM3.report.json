@@ -644,7 +644,7 @@
               "max_dev_mm": 0.0
             }
           ],
-          "description": "symmetric: 3 mirror plane(s) and 4-fold rotational symmetry"
+          "description": "symmetric: at least 3 mirror plane(s) and 4-fold rotational symmetry"
         },
         "process": {
           "ranked": [
