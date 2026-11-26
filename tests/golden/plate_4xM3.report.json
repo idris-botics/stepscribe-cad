@@ -729,7 +729,8 @@
         ],
         "mirror_of_part_id": null
       },
-      "name_cleaned": false
+      "name_cleaned": false,
+      "uid": "P-180ac71a"
     }
   ],
   "assembly": null,
