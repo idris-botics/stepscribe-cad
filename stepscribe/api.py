@@ -26,6 +26,7 @@ from stepscribe.analysis import (
     split_bodies,
     worker_choice,
 )
+from stepscribe.compare.signature import assign_uids
 from stepscribe.features.holes import assemble_bores
 from stepscribe.geometry.occ_utils import unique_subshapes
 from stepscribe.geometry.part_geom import PartGeom
@@ -345,6 +346,7 @@ def analyze_full(
         parts.append(ap)
         proto_parts.setdefault(key, []).append(ap)
     assign_part_ids([ap.part for ap in parts])
+    assign_uids([ap.part for ap in parts])  # after the IDs: a uid does not depend on them
     parts.sort(key=lambda ap: id_key(ap.part.id))
     known = {ap.part.name for ap in parts}
     bodies_of: dict[str, list[str]] = {}
