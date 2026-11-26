@@ -123,7 +123,33 @@ def rotation_axis_angle(rot: np.ndarray) -> tuple[Vec, float]:
     return axis, math.degrees(angle)
 
 
-def to_schema_instance(inst: InstanceData, parent_id: str | None) -> Instance:
+def instance_uids(instances: list[InstanceData]) -> dict[str, str]:
+    """``{instance id: uid}``: the part's uid, ``#`` and a number among the instances of that part.
+
+    The number counts from 1 in the order of the parent path, then the position (to 0.01 mm), so it does not depend
+    on the order the file lists the instances. It changes only if another instance of the same part is added, removed
+    or moved past this one.
+    """
+    groups: dict[str, list[InstanceData]] = {}
+    for i in instances:
+        groups.setdefault(i.ap.part.uid or i.part_id, []).append(i)
+    out: dict[str, str] = {}
+    for uid, group in groups.items():
+        group.sort(
+            key=lambda i: (
+                i.parent_path or "",
+                *(round(float(v), 2) + 0.0 for v in i.translation),
+                i.path,
+            )
+        )
+        for n, i in enumerate(group, 1):
+            out[i.id] = f"{uid}#{n}"
+    return out
+
+
+def to_schema_instance(
+    inst: InstanceData, parent_id: str | None, uid: str | None = None
+) -> Instance:
     """Schema ``Instance`` for an :class:`InstanceData`."""
     axis, angle = rotation_axis_angle(inst.rotation)
     lo, hi = inst.bounds
@@ -137,6 +163,7 @@ def to_schema_instance(inst: InstanceData, parent_id: str | None) -> Instance:
         rotation_axis_angle=(vec3(axis), angle),
         global_bbox=make_bbox(lo, hi),
         subassembly=inst.subassembly,
+        uid=uid,
     )
 
 

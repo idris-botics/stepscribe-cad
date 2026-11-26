@@ -777,12 +777,14 @@ class Part(_M):
     name_cleaned: bool = False  # the name in the file was changed by cleaning; its text is not kept
     from_step: StepData | None = None
     inside: InsideFacts | None = None
+    # a name for the part that does not depend on its position in the list (see compare/signature.py, part_uid)
+    uid: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_step_data(self, handler: Any) -> dict[str, Any]:
-        """report.json carries ``from_step`` and ``inside`` only for a part that has them."""
+        """report.json carries ``from_step``, ``inside`` and ``uid`` only for a part that has them."""
         data: dict[str, Any] = handler(self)
-        for key in ("from_step", "inside"):
+        for key in ("from_step", "inside", "uid"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -800,13 +802,16 @@ class Instance(_M):
     global_bbox: BBox
     subassembly: str | None = None
     source_file: str | None = None  # the input file, when several files are combined
+    # the part's uid, "#" and a number among the instances of that part (see tree.instance_uids)
+    uid: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_source(self, handler: Any) -> dict[str, Any]:
-        """A single-file report has no ``source_file`` on its instances."""
+        """A single-file report has no ``source_file`` on its instances; an old report has no ``uid``."""
         data: dict[str, Any] = handler(self)
-        if data.get("source_file") is None:
-            data.pop("source_file", None)
+        for key in ("source_file", "uid"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 
