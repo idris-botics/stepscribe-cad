@@ -26,6 +26,7 @@ from stepscribe.models.schema import (
     SymmetryInfo,
 )
 from stepscribe.understanding.aag import AAG, FaceAttr, angle_deg, parallel
+from stepscribe.understanding.symmetry import rotation_phrase
 
 PROCESSES = [
     "sheet_metal",
@@ -176,7 +177,7 @@ def compute_signals(
                     "axisymmetric",
                     1.0,
                     [],
-                    f"{rot['fold']}-fold rotational symmetry with {100 * frac:.0f}% of the area on coaxial faces",
+                    f"{rotation_phrase(rot)} with {100 * frac:.0f}% of the area on coaxial faces",
                 )
             break
     axes = access_axes(part, aag)
