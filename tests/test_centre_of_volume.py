@@ -32,11 +32,17 @@ def test_the_centre_of_volume_weights_each_part_by_its_volume(tmp_path: Path) ->
 
 def test_the_centre_of_volume_follows_a_placement(tmp_path: Path) -> None:
     protos = {"Big": Box(20, 20, 10)}
-    root = Node("one", children=[Node("A", "Big", Location((40, -10, 5)))])
-    a = analyze_full(
-        write_assembly(tmp_path / "one.step", protos, root), AnalyzeOptions(understanding=False)
+    root = Node(
+        "two",
+        children=[
+            Node("A", "Big", Location((40, -10, 5))),
+            Node("B", "Big", Location((40, -10, 25))),
+        ],
     )
-    assert centre_of_volume_text(a.report) == "(40.0, -10.0, 5.0)"
+    a = analyze_full(
+        write_assembly(tmp_path / "two.step", protos, root), AnalyzeOptions(understanding=False)
+    )
+    assert centre_of_volume_text(a.report) == "(40.0, -10.0, 15.0)"
 
 
 def test_with_a_material_the_centre_of_mass_is_used_and_there_is_no_centre_of_volume(
