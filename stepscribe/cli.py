@@ -777,6 +777,46 @@ def doctor(
         raise typer.Exit(1)
 
 
+@app.command("verify")
+def verify(
+    path: Annotated[
+        Path,
+        typer.Argument(exists=True, help="A pack or export folder, or a report.json."),
+    ],
+    json_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--json",
+            help="Also write the results to this file (for example data/verification.json).",
+        ),
+    ] = None,
+) -> None:
+    """Run internal consistency checks on a finished result: IDs, references, masses, inertia, the URDF tree.
+
+    A check finds a contradiction inside the result or it does not. Passing does not show that the result
+    matches your CAD system. Exit 1 when a check fails.
+    """
+    from stepscribe.verify import NOTE, run_checks
+
+    try:
+        results = run_checks(path)
+    except (FileNotFoundError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"Internal consistency checks for {path}")
+    for r in results:
+        typer.echo(f"{r.status.upper().replace('_', ' '):<15} {r.title}: {r.detail}")
+    typer.echo(NOTE)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(
+            json.dumps({"checks": [r.as_dict() for r in results], "note": NOTE}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    if any(r.status == "fail" for r in results):
+        raise typer.Exit(1)
+
+
 @app.command("validate-robot")
 def validate_robot(
     path: Annotated[
