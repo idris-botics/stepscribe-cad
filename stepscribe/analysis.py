@@ -597,6 +597,9 @@ def assign_part_ids(parts: list[Part]) -> None:
     ordered = sorted(parts, key=lambda p: (p.name, p.content_hash))
     for i, p in enumerate(ordered, 1):
         p.id = f"PRT{i:03d}"
+    from stepscribe.compare.signature import assign_uids
+
+    assign_uids(parts)
 
 
 __all__ = [
