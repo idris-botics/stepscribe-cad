@@ -221,3 +221,47 @@ def test_interview_back_key_undoes_the_last_answer(step_files, tmp_path: Path) -
     )
     assert r.exit_code == 0 and "Undone" in r.output
     assert "No answers recorded" in r.output or not ctx.exists()
+
+
+# ---------------------------------------------------------------- T053: a stated material that the shape contradicts
+def _clash_report(
+    step_files, material: str, source: str, process: str, process_source: str = "inferred"
+):  # type: ignore[no-untyped-def]
+    report = analyze_full(step_files["thin_printed_bracket"], AnalyzeOptions()).report.model_copy(
+        deep=True
+    )
+    part = report.parts[0]
+    part.mass.material_assumed, part.mass.material_source = material, source  # type: ignore[assignment]
+    assert part.understanding is not None
+    part.understanding.process.ranked[0].label = process  # type: ignore[assignment]
+    part.understanding.process.ranked[0].confidence = 0.9
+    part.understanding.process.source = process_source  # type: ignore[assignment]
+    return report
+
+
+def _process_questions(report):  # type: ignore[no-untyped-def]
+    from stepscribe.understanding.questions import generate_questions
+
+    return [q for q in generate_questions(report, limit=None) if q.kind == "process"]
+
+
+def test_a_steel_part_that_looks_printed_is_asked_about_once(step_files) -> None:  # type: ignore[no-untyped-def]
+    (q,) = _process_questions(_clash_report(step_files, "steel", "step_file", "fdm_3d_printed"))
+    assert "steel" in q.text and "fdm 3d printed" in q.text and "How are they made?" in q.text
+
+
+def test_a_plastic_that_looks_cut_from_sheet_is_asked_about(step_files) -> None:  # type: ignore[no-untyped-def]
+    (q,) = _process_questions(_clash_report(step_files, "abs", "user", "laser_or_waterjet"))
+    assert "abs" in q.text
+
+
+def test_no_question_when_they_agree_when_the_material_was_only_a_name_guess_or_the_process_is_declared(
+    step_files,
+) -> None:  # type: ignore[no-untyped-def]
+    assert not _process_questions(_clash_report(step_files, "steel", "step_file", "cnc_milled"))
+    assert not _process_questions(
+        _clash_report(step_files, "steel", "name_guess", "fdm_3d_printed")
+    )
+    assert not _process_questions(
+        _clash_report(step_files, "steel", "step_file", "fdm_3d_printed", process_source="user")
+    )
