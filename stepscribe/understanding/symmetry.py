@@ -150,7 +150,7 @@ def _axis_text(direction: dict[str, float]) -> str:
 def rotation_phrase(rot: dict[str, object]) -> str:
     """What was tested, in words: continuous when every fold passed, "at least" when the search ran out."""
     if rot.get("continuous"):
-        axis: dict[str, float] = rot["axis"]["direction"]  # type: ignore[index,assignment]
+        axis: dict[str, float] = rot["axis"]["direction"]  # type: ignore[index]
         return f"axisymmetric about {_axis_text(axis)}"
     if rot.get("at_least"):
         return f"at least {rot['fold']}-fold rotational symmetry"
