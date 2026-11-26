@@ -7,6 +7,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+import numpy as np
+
 from stepscribe.assembly.file_frames import FRAME_WARNING, frame_hedge
 from stepscribe.assembly.joining import assembly_order, join_sentence
 from stepscribe.assembly.mating import mate_sentence
@@ -17,6 +19,33 @@ from stepscribe.describe.phrases import fmt, join_and, plural
 from stepscribe.models.schema import BBox, FastenerJoint, Part, Report
 
 _AXIS_INDEX = {"X": 0, "Y": 1, "Z": 2}
+
+
+def centre_of_volume_text(report: Report) -> str | None:
+    """The centre of volume of the whole assembly, when the centre of mass is not known (a part has no mass).
+
+    Every instance counts by its volume, as if all parts had one density; the line says so. None when the centre of
+    mass is known, or there is no assembly."""
+    asm = report.assembly
+    if asm is None or asm.center_of_mass is not None or not asm.instances:
+        return None
+    parts = {p.id: p for p in report.parts}
+    total = 0.0
+    acc = np.zeros(3)
+    for inst in asm.instances:
+        part = parts.get(inst.part_id)
+        if part is None:
+            return None
+        c = part.mass.centroid
+        centre = np.array(inst.rotation_matrix, dtype=float) @ np.array([c.x, c.y, c.z]) + np.array(
+            [inst.position.x, inst.position.y, inst.position.z]
+        )
+        acc += part.mass.volume_mm3 * centre
+        total += part.mass.volume_mm3
+    if total <= 0:
+        return None
+    x, y, z = acc / total
+    return f"({fmt(x)}, {fmt(y)}, {fmt(z)})"
 
 
 def size_up_front(bbox: BBox, up: str, front: str) -> tuple[float, float, float]:
@@ -133,6 +162,7 @@ def level0_context(
             if report.assembly and report.assembly.center_of_mass
             else None
         ),
+        "cov": centre_of_volume_text(report),
         "top_parts": [
             f"{p.id} `{p.name}` ({shape_label(p.shape_class)}, ×{qty[p.id]})" for p in top
         ],
