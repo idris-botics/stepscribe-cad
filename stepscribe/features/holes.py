@@ -31,6 +31,7 @@ from stepscribe.geometry.occ_utils import (
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.properties import vec3
 from stepscribe.geometry.surfaces import cone_params, cylinder_params, plane_normal_origin
+from stepscribe.geometry.topology import FaceTable
 from stepscribe.models.schema import Axis, CounterboreFlat, Hole, HoleSegment
 
 FLAT_SPAN_TOL_MM = 0.1  # how far a flat's depth may differ from the counterbore's, at least
@@ -675,6 +676,13 @@ def _own_entry_faces(
     return own
 
 
+def _is_bore_floor(table: FaceTable, i: int, all_hole_idx: set[int]) -> bool:
+    """True for a face that only touches hole faces: the flat floor of a blind bore, which is part of that hole
+    and not an edge of the part (a through bore next to it has no floor to measure against)."""
+    nb = table.faces[i].neighbors
+    return bool(nb) and nb <= all_hole_idx
+
+
 def _edge_measures(
     part: PartGeom, h: Hole, hole_faces: dict[str, set[int]], all_hole_idx: set[int]
 ) -> list[BRepExtrema_DistShapeShape]:
@@ -703,7 +711,7 @@ def _edge_measures(
     outer = [
         table.faces[i].face
         for i in range(len(table.faces))
-        if i not in all_hole_idx and i not in skip
+        if i not in all_hole_idx and i not in skip and not _is_bore_floor(table, i, all_hole_idx)
     ]
     out: list[BRepExtrema_DistShapeShape] = []
     if outer:
