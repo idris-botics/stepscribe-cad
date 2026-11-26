@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 idris sadiq
+"""T034: the workflow files pin their actions, limit the token, and cap how long a job may run."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import yaml
+
+WORKFLOWS = Path(__file__).parent.parent / ".github" / "workflows"
+OURS = ["ci.yml", "release.yml", "audit.yml"]  # cla.yml is the owner's and is not checked here
+SHA = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+
+
+def _load(name: str) -> dict:  # type: ignore[type-arg]
+    return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+
+
+def test_every_third_party_action_is_pinned_to_a_commit() -> None:
+    for name in OURS:
+        text = (WORKFLOWS / name).read_text(encoding="utf-8")
+        uses = re.findall(r"^\s*-?\s*uses:\s*(\S+)", text, re.MULTILINE)
+        assert uses, name
+        unpinned = [u for u in uses if not SHA.match(u)]
+        assert not unpinned, (name, unpinned)
+        for line in text.splitlines():
+            if "uses:" in line:
+                assert re.search(r"#\s*v\d", line), (
+                    f"{name}: the pin has no version comment: {line.strip()}"
+                )
+
+
+def test_the_token_is_read_only_unless_a_job_says_otherwise() -> None:
+    for name in OURS:
+        assert _load(name)["permissions"] == {"contents": "read"}, name
+
+
+def test_long_jobs_have_a_time_limit() -> None:
+    ci = _load("ci.yml")["jobs"]
+    assert ci["test"]["timeout-minutes"] == 90 and ci["robot"]["timeout-minutes"] == 90
+    assert _load("release.yml")["jobs"]["test"]["timeout-minutes"] == 90
+    assert _load("audit.yml")["jobs"]["audit"]["timeout-minutes"] <= 90
+
+
+def test_a_release_runs_what_ci_runs_and_needs_a_green_ci_run_of_the_commit() -> None:
+    steps = _load("release.yml")["jobs"]["test"]["steps"]
+    runs = [s.get("run", "") for s in steps]
+    assert "ruff check ." in runs and "ruff format --check ." in runs
+    assert any("gh run list --workflow ci.yml" in r and "--status success" in r for r in runs)
+    assert _load("release.yml")["jobs"]["test"]["permissions"]["actions"] == "read"
