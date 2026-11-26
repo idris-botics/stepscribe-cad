@@ -1,7 +1,7 @@
 {
  "belt_drive_gt2": {
   "Pin": {
-   "description": "symmetric: 5 mirror plane(s) and 24-fold rotational symmetry",
+   "description": "symmetric: axisymmetric about Z",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0,
@@ -83,6 +83,7 @@
        "z": 1.2565154297139808e-16
       }
      },
+     "continuous": true,
      "fold": 24,
      "max_dev_mm": 0.0008
     },
@@ -153,7 +154,7 @@
    ]
   },
   "Plate": {
-   "description": "symmetric: 3 mirror plane(s) and 2-fold rotational symmetry",
+   "description": "symmetric: at least 3 mirror plane(s) and 2-fold rotational symmetry",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0067,
@@ -247,7 +248,7 @@
    ]
   },
   "Pulley20": {
-   "description": "symmetric: 3 mirror plane(s) and 20-fold rotational symmetry",
+   "description": "symmetric: at least 3 mirror plane(s) and at least 20-fold rotational symmetry",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0,
@@ -291,6 +292,7 @@
    ],
    "rotational": [
     {
+     "at_least": true,
      "axis": {
       "direction": {
        "x": -2.9986777434617915e-16,
@@ -341,7 +343,7 @@
    ]
   },
   "Pulley60": {
-   "description": "symmetric: 3 mirror plane(s) and 20-fold rotational symmetry",
+   "description": "symmetric: at least 3 mirror plane(s) and at least 20-fold rotational symmetry",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0,
@@ -385,6 +387,7 @@
    ],
    "rotational": [
     {
+     "at_least": true,
      "axis": {
       "direction": {
        "x": 1.3690695581403679e-17,
@@ -444,7 +447,7 @@
  },
  "gear_pair_3to1": {
   "GearLarge": {
-   "description": "symmetric: 3 mirror plane(s) and 24-fold rotational symmetry",
+   "description": "symmetric: at least 3 mirror plane(s) and at least 24-fold rotational symmetry",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0,
@@ -488,6 +491,7 @@
    ],
    "rotational": [
     {
+     "at_least": true,
      "axis": {
       "direction": {
        "x": 2.2962849798307347e-17,
@@ -538,7 +542,7 @@
    ]
   },
   "GearSmall": {
-   "description": "symmetric: 1 mirror plane(s) and 16-fold rotational symmetry",
+   "description": "symmetric: at least 1 mirror plane(s) and at least 16-fold rotational symmetry",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0,
@@ -556,6 +560,7 @@
    ],
    "rotational": [
     {
+     "at_least": true,
      "axis": {
       "direction": {
        "x": -1.3196594210684067e-16,
@@ -574,7 +579,7 @@
    ]
   },
   "Pin": {
-   "description": "symmetric: 5 mirror plane(s) and 24-fold rotational symmetry",
+   "description": "symmetric: axisymmetric about Z",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0,
@@ -656,6 +661,7 @@
        "z": 1.2565154297139808e-16
       }
      },
+     "continuous": true,
      "fold": 24,
      "max_dev_mm": 0.0008
     },
@@ -726,7 +732,7 @@
    ]
   },
   "Plate": {
-   "description": "symmetric: 3 mirror plane(s) and 2-fold rotational symmetry",
+   "description": "symmetric: at least 3 mirror plane(s) and 2-fold rotational symmetry",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0061,
@@ -822,7 +828,7 @@
  },
  "hex_flange": {
   "hex_flange": {
-   "description": "symmetric: 2 mirror plane(s) and 6-fold rotational symmetry",
+   "description": "symmetric: at least 2 mirror plane(s) and 6-fold rotational symmetry",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0,
@@ -873,7 +879,7 @@
  },
  "plain_shaft": {
   "plain_shaft": {
-   "description": "symmetric: 2 mirror plane(s) and 24-fold rotational symmetry",
+   "description": "symmetric: axisymmetric about Z",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0,
@@ -916,6 +922,7 @@
        "z": -4.3103448275862
       }
      },
+     "continuous": true,
      "fold": 24,
      "max_dev_mm": 0.0027
     }
@@ -924,7 +931,7 @@
  },
  "symmetric_bracket": {
   "symmetric_bracket": {
-   "description": "symmetric: 1 mirror plane(s)",
+   "description": "symmetric: at least 1 mirror plane(s)",
    "mirror_planes": [
     {
      "max_dev_mm": 0.0027,
