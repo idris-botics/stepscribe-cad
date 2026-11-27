@@ -334,3 +334,24 @@ def run_checks(path: str | Path) -> list[CheckResult]:
     """Load the result at *path* (a pack or export folder, or a ``report.json``) and run every check."""
     report, robot, urdf_text = load_result(Path(path))
     return check_report(report, robot, urdf_text)
+
+
+_MARK = {"pass": "passed", "fail": "FAILED", "not_applicable": "not applicable"}
+
+
+def checks_block(results: list[CheckResult]) -> str:
+    """The "Checks run on this result" section of ``00_READ_ME_FIRST.md`` (D3 wording: internal consistency, no claim of correctness)."""
+    n = {s: sum(1 for r in results if r.status == s) for s in _MARK}
+    lines = [
+        "## Checks run on this result",
+        "",
+        "These are internal consistency checks, run on this result when the pack was written. "
+        + NOTE,
+        "",
+        f"{n['pass']} passed, {n['fail']} failed, {n['not_applicable']} not applicable. "
+        "A pass means no contradiction was found in what the check looked at; it is not a statement that a value is right. "
+        "`stepscribe verify` runs the same checks again on a pack.",
+        "",
+    ]
+    lines += [f"- **{r.title}**: {_MARK[r.status]}. {r.detail}" for r in results]
+    return "\n".join(lines) + "\n"
