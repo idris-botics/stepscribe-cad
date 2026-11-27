@@ -48,8 +48,13 @@ def test_a_release_runs_what_ci_runs_and_needs_a_green_ci_run_of_the_commit() ->
     steps = _load("release.yml")["jobs"]["test"]["steps"]
     runs = [s.get("run", "") for s in steps]
     assert "ruff check ." in runs and "ruff format --check ." in runs
-    gate = [r for r in runs if "gh run list --workflow ci.yml" in r and "--status success" in r]
-    assert gate
-    # a pull-request run has no macOS job: only a push or a manual run (the full matrix) may satisfy the gate
-    assert all('"push"' in r and '"workflow_dispatch"' in r for r in gate)
+    # the gate is a script with its own tests (tests/test_ci_gate.py): macOS jobs must have run and succeeded
+    assert any("scripts/check_ci_gate.py" in r and "$GITHUB_SHA" in r for r in runs)
     assert _load("release.yml")["jobs"]["test"]["permissions"]["actions"] == "read"
+
+
+def test_every_job_has_a_time_limit() -> None:
+    """Long jobs 90 minutes; the short ones 15 (about 3x the longest observed run, with a 15 minute floor)."""
+    for name in ("ci.yml", "release.yml", "audit.yml"):
+        for job, spec in _load(name)["jobs"].items():
+            assert 15 <= spec["timeout-minutes"] <= 90, (name, job)

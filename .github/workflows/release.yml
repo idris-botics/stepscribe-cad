@@ -22,9 +22,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
-      # A pull-request run of ci.yml has no macOS job, so only a push or a manual (workflow_dispatch) run, which run the full matrix, counts.
-      - name: The tagged commit has a successful full-matrix CI run
-        run: test "$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 30 --json event --jq '[.[]|select(.event=="push" or .event=="workflow_dispatch")]|length')" -ge 1
+      # Only a push or manual (workflow_dispatch) run of ci.yml has the full matrix; its macOS test and robot jobs must have
+      # run and succeeded (not skipped). See scripts/check_ci_gate.py.
+      - name: The tagged commit has a full-matrix CI run with every macOS job successful
+        run: python scripts/check_ci_gate.py "$GITHUB_SHA"
       - run: python -m pip install -e ".[dev,mcp,llm]"
       - run: ruff check .
       - run: ruff format --check .
@@ -37,6 +38,7 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # longest observed 13 s (three past releases); 3x is under the 15 minute floor
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
@@ -54,6 +56,7 @@ jobs:
   publish-pypi:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # longest observed 31 s
     environment: pypi
     permissions:
       id-token: write
@@ -69,6 +72,7 @@ jobs:
   github-release:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # longest observed 9 s
     permissions:
       contents: write
     steps:
