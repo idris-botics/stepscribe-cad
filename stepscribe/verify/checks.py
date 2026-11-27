@@ -340,7 +340,7 @@ _MARK = {"pass": "passed", "fail": "FAILED", "not_applicable": "not applicable"}
 
 
 def checks_block(results: list[CheckResult]) -> str:
-    """The "Checks run on this result" section of ``00_READ_ME_FIRST.md`` (D3 wording: internal consistency, no claim of correctness)."""
+    """The "Checks run on this result" section of ``00_READ_ME_FIRST.md`` (D3 wording: internal consistency only)."""
     n = {s: sum(1 for r in results if r.status == s) for s in _MARK}
     lines = [
         "## Checks run on this result",
