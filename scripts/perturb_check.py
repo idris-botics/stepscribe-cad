@@ -3,11 +3,11 @@
 # Copyright (C) 2026 idris sadiq
 """Which printed values can change when another platform's linear algebra picks different eigenvectors?
 
-    python scripts/perturb_check.py [--angle 5e-6] FILE.step [FILE.step ...]
+    python scripts/perturb_check.py [--angle 1e-3] FILE.step [FILE.step ...]
 
 For each STEP file the pack is written twice, without images: once as is, once with every eigenvector (and singular
 vector) of a degenerate or nearly degenerate subspace rotated by ``--angle`` radians, which is what a different BLAS
-build does (observed: about 5e-6 on a mirror-plane normal of a body of revolution). The two packs are compared file by
+build does (seen against values made on Windows: about 5e-6 on a Windows CI runner, 6.3e-4 on Ubuntu). The two packs are compared file by
 file and, for ``report.json``, field by field. See docs/determinism.md for the result and how to read it.
 """
 
@@ -145,7 +145,7 @@ def main(argv: list[str]) -> int:
         rest = argv[argv.index("--") + 1 :]
         return worker(float(argv[2]), rest)
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("--angle", type=float, default=5e-6, help="rotation in radians (default 5e-6)")
+    ap.add_argument("--angle", type=float, default=1e-3, help="rotation in radians (default 1e-3)")
     ap.add_argument("files", nargs="+", type=Path)
     args = ap.parse_args(argv[1:])
     text_total = Counter[str]()
