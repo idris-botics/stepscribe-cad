@@ -289,6 +289,34 @@ def test_a_refused_upload_is_not_lost_to_a_reset(ui: Ui) -> None:
     assert " 415 " in got, got
 
 
+def test_a_flood_of_wrong_token_requests_does_not_starve_an_authenticated_one(ui: Ui) -> None:
+    """Every refused request is answered on its own thread: while 8 clients send 40 wrong-token requests each, 20
+    authenticated requests all get their 200. Bounded by counts, not by sleeping."""
+    flooders, per_flooder, authenticated = 8, 40, 20
+    refused: list[int] = []
+    errors: list[str] = []
+    start = threading.Barrier(flooders + 1)
+
+    def flood() -> None:
+        start.wait()
+        for _ in range(per_flooder):
+            try:
+                refused.append(ui.request("GET", "/api/samples", token="wrong")[0])
+            except OSError as exc:  # a lost reply is a failure of the server, not noise
+                errors.append(type(exc).__name__)
+
+    threads = [threading.Thread(target=flood) for _ in range(flooders)]
+    for t in threads:
+        t.start()
+    start.wait()
+    answers = [ui.request("GET", "/api/samples")[0] for _ in range(authenticated)]
+    for t in threads:
+        t.join(timeout=120)
+    assert answers == [200] * authenticated
+    assert errors == []
+    assert refused == [403] * (flooders * per_flooder)
+
+
 # ------------------------------------------------------------- validation (S4)
 @pytest.mark.parametrize(
     "payload",
