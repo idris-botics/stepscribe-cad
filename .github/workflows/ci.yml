@@ -48,7 +48,7 @@ jobs:
       - run: mypy stepscribe
       - run: python scripts/sync_skills.py --check
       - run: python scripts/check_release.py
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}pytest -q -p no:cacheprovider --junitxml=junit.xml
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}pytest -q -p no:cacheprovider -o faulthandler_timeout=900 --junitxml=junit.xml  # a test over 15 minutes dumps every thread's stack into the log
       - name: No test may be skipped unexpectedly (the POSIX tests must run on Linux and macOS; on Linux the picture tests must be in the report)
         if: always()
         run: python scripts/check_skips.py junit.xml --require-picture-tests
