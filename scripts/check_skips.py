@@ -57,6 +57,46 @@ def unexpected_skips(junit_xml: str, platform: str) -> list[str]:
     return bad
 
 
+# Picture-drawing tests that must RUN on Linux, where xvfb provides OpenGL. They are on the skip list of tests/conftest.py
+# (RENDER_TESTS) for machines without OpenGL; here a missing or skipped one is a failure, so a rename, a deselection or a
+# renderer that stopped working on the Linux runner cannot hide behind that list.
+MUST_RUN_ON_LINUX = (
+    "test_detail_view_scale_is_fixed_by_the_feature",
+    "test_detail_view_marks_scale_and_dimensions",
+    "test_detail_views_are_capped_and_listed",
+    "test_detail_view_is_deterministic",
+    "test_only_the_chosen_groups_are_written",
+    "test_dimensions_gives_the_drawing_and_the_text",
+    "test_an_opened_picture_of_two_stacked_plates",
+    "test_the_below_sheet_is_made_for_a_part",
+    "test_the_cut_sheet_is_drawn_and_captioned",
+)
+
+
+def missing_must_run(junit_xml: str, platform: str) -> list[str]:
+    """The MUST_RUN_ON_LINUX tests that are absent from the report or were skipped, on Linux only."""
+    if platform != "linux":
+        return []
+    state: dict[str, str] = {}
+    for case in ET.parse(junit_xml).iter("testcase"):  # noqa: S314
+        state[case.get("name", "")] = "skipped" if case.findall("skipped") else "ran"
+    return [
+        f"{name}: {'not in the report' if name not in state else 'skipped'}"
+        for name in MUST_RUN_ON_LINUX
+        if state.get(name) != "ran"
+    ]
+
+
+def skips_by_reason(junit_xml: str) -> dict[str, int]:
+    """How many tests were skipped for each reason (printed so the CI log shows what was skipped and why)."""
+    counts: dict[str, int] = {}
+    for case in ET.parse(junit_xml).iter("testcase"):  # noqa: S314
+        for skipped in case.findall("skipped"):
+            reason = skipped.get("message", "")
+            counts[reason] = counts.get(reason, 0) + 1
+    return counts
+
+
 def main(argv: list[str]) -> int:
     path = argv[1] if len(argv) > 1 else "junit.xml"
     if not Path(path).is_file():
@@ -65,8 +105,15 @@ def main(argv: list[str]) -> int:
     bad = unexpected_skips(path, sys.platform)
     for line in bad:
         print("unexpected skip:", line)
-    if bad:
-        print(f"{len(bad)} test(s) were skipped that must run on {sys.platform}.")
+    absent = missing_must_run(path, sys.platform)
+    for line in absent:
+        print("must run on Linux:", line)
+    for reason, n in sorted(skips_by_reason(path).items()):
+        print(f"skipped on {sys.platform}: {n} x {reason}")
+    if bad or absent:
+        print(
+            f"{len(bad)} unexpected skip(s), {len(absent)} test(s) that must run did not on {sys.platform}."
+        )
         return 1
     print(f"All skips are expected on {sys.platform}.")
     return 0
