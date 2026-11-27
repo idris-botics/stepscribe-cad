@@ -97,25 +97,36 @@ def skips_by_reason(junit_xml: str) -> dict[str, int]:
     return counts
 
 
-def main(argv: list[str]) -> int:
-    path = argv[1] if len(argv) > 1 else "junit.xml"
+FULL_SUITE_FLAG = "--require-picture-tests"
+
+
+def main(argv: list[str], platform: str | None = None) -> int:
+    """``check_skips.py [junit.xml] [--require-picture-tests]``.
+
+    The flag is for the jobs that run the whole suite: on Linux it also requires the MUST_RUN_ON_LINUX tests to be in the
+    report. The robot job runs two test files only, so it does not pass it. *platform* is for tests; it defaults to the
+    machine's own.
+    """
+    platform = platform or sys.platform
+    args = [a for a in argv[1:] if a != FULL_SUITE_FLAG]
+    path = args[0] if args else "junit.xml"
     if not Path(path).is_file():
         print(f"{path} was not written: pytest did not run to the end, see the failure above.")
         return 1
-    bad = unexpected_skips(path, sys.platform)
+    bad = unexpected_skips(path, platform)
     for line in bad:
         print("unexpected skip:", line)
-    absent = missing_must_run(path, sys.platform)
+    absent = missing_must_run(path, platform) if FULL_SUITE_FLAG in argv else []
     for line in absent:
         print("must run on Linux:", line)
     for reason, n in sorted(skips_by_reason(path).items()):
-        print(f"skipped on {sys.platform}: {n} x {reason}")
+        print(f"skipped on {platform}: {n} x {reason}")
     if bad or absent:
         print(
-            f"{len(bad)} unexpected skip(s), {len(absent)} test(s) that must run did not on {sys.platform}."
+            f"{len(bad)} unexpected skip(s), {len(absent)} test(s) that must run did not on {platform}."
         )
         return 1
-    print(f"All skips are expected on {sys.platform}.")
+    print(f"All skips are expected on {platform}.")
     return 0
 
 
