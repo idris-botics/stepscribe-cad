@@ -39,7 +39,9 @@ def test_the_token_is_read_only_unless_a_job_says_otherwise() -> None:
 
 def test_long_jobs_have_a_time_limit() -> None:
     ci = _load("ci.yml")["jobs"]
-    assert ci["test"]["timeout-minutes"] == 90 and ci["robot"]["timeout-minutes"] == 90
+    # macOS test jobs took 85 to 91 minutes in green runs, so they get 180; everything else 90
+    assert ci["test"]["timeout-minutes"] == "${{ matrix.os == 'macos-latest' && 180 || 90 }}"
+    assert ci["robot"]["timeout-minutes"] == 90
     assert _load("release.yml")["jobs"]["test"]["timeout-minutes"] == 90
     assert _load("audit.yml")["jobs"]["audit"]["timeout-minutes"] <= 90
 
@@ -54,7 +56,10 @@ def test_a_release_runs_what_ci_runs_and_needs_a_green_ci_run_of_the_commit() ->
 
 
 def test_every_job_has_a_time_limit() -> None:
-    """Long jobs 90 minutes; the short ones 15 (about 3x the longest observed run, with a 15 minute floor)."""
+    """Long jobs 90 minutes (macOS test jobs 180); the short ones 15 (about 3x the longest observed run, 15 minute floor)."""
     for name in ("ci.yml", "release.yml", "audit.yml"):
         for job, spec in _load(name)["jobs"].items():
-            assert 15 <= spec["timeout-minutes"] <= 90, (name, job)
+            numbers = [int(n) for n in re.findall(r"\d+", str(spec["timeout-minutes"]))]
+            assert numbers and 15 <= min(numbers) and max(numbers) <= 180, (name, job)
+            if not isinstance(spec["timeout-minutes"], str):
+                assert numbers[0] <= 90, (name, job)  # only the macOS expression may go above 90
