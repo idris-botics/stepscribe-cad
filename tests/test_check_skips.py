@@ -208,3 +208,30 @@ def test_the_skips_are_printed_by_reason(
     guard = _load()
     path = _junit_cases(tmp_path, {"a": guard.NO_GL[0], "b": guard.NO_GL[0], "c": None})
     assert guard.skips_by_reason(path) == {guard.NO_GL[0]: 2}
+
+
+def test_main_requires_the_picture_tests_only_when_asked_and_only_on_linux(tmp_path: Path) -> None:
+    """The robot job runs two test files and must not be failed for the others; the full-suite jobs pass the flag."""
+    guard = _load()
+    flag = guard.FULL_SUITE_FLAG
+    some = _junit_cases(tmp_path, {"test_something_else": None})
+    assert (
+        guard.main(["check_skips.py", some], platform="linux") == 0
+    )  # no flag: nothing is required
+    assert (
+        guard.main(["check_skips.py", some, flag], platform="linux") == 1
+    )  # the flag: the nine are missing
+    assert (
+        guard.main(["check_skips.py", flag, some], platform="win32") == 0
+    )  # off Linux the flag requires nothing
+    all_there = _junit_cases(tmp_path, dict.fromkeys(guard.MUST_RUN_ON_LINUX))
+    assert guard.main(["check_skips.py", all_there, flag], platform="linux") == 0
+
+
+def test_the_jobs_that_run_the_whole_suite_pass_the_flag_and_the_robot_job_does_not() -> None:
+    root = Path(__file__).parent.parent / ".github" / "workflows"
+    ci = (root / "ci.yml").read_text(encoding="utf-8")
+    release = (root / "release.yml").read_text(encoding="utf-8")
+    assert release.count("check_skips.py junit.xml --require-picture-tests") == 1
+    assert ci.count("check_skips.py junit.xml --require-picture-tests") == 1  # the test job only
+    assert ci.count("check_skips.py junit.xml") == 2  # the robot job runs it without the flag

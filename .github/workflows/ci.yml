@@ -49,9 +49,9 @@ jobs:
       - run: python scripts/sync_skills.py --check
       - run: python scripts/check_release.py
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}pytest -q -p no:cacheprovider --junitxml=junit.xml
-      - name: No test may be skipped unexpectedly (the POSIX tests must run on Linux and macOS)
+      - name: No test may be skipped unexpectedly (the POSIX tests must run on Linux and macOS; on Linux the picture tests must be in the report)
         if: always()
-        run: python scripts/check_skips.py junit.xml
+        run: python scripts/check_skips.py junit.xml --require-picture-tests
 
   # Layer 2 of validate-robot needs the optional extra (MuJoCo). Every test that uses MuJoCo runs
   # here, on every platform and Python of the matrix; STEPSCRIBE_REQUIRE_ROBOT=1 makes a skip a failure.
