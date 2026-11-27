@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import threading
+import time
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -224,6 +225,68 @@ def test_truncated_upload_is_cleaned_up(ui: Ui) -> None:
     assert " 400 " in reply.splitlines()[0]
     assert not list((ui.app.workdir / "uploads").glob("*/*")), "partial upload must be removed"
     assert not ui.started
+
+
+# ---------------------------------------- a reply must survive a late reader (lingering close)
+READER_DELAY_S = (
+    0.4  # a client that is not scheduled for a moment, as under load; it is the input, not a wait
+)
+
+
+def _reply_to_a_late_reader(
+    ui: Ui, path: str, body: bytes, content_type: str, extra: str = "", token: str | None = None
+) -> str:
+    """Send one whole POST, read the reply only after READER_DELAY_S; the status line, or the error name."""
+    sock = socket.create_connection(("127.0.0.1", ui.port), timeout=10)
+    head = (
+        f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{ui.port}\r\nX-Stepscribe-Token: {token or ui.token}\r\n"
+        f"Content-Type: {content_type}\r\nContent-Length: {len(body)}\r\n{extra}\r\n"
+    )
+    try:
+        sock.sendall(head.encode() + body)
+        time.sleep(READER_DELAY_S)
+        line = sock.recv(4096).split(b"\r\n")[0].decode("latin-1")
+        return line or "<empty reply>"
+    except OSError as exc:
+        return type(exc).__name__
+    finally:
+        sock.close()
+
+
+@pytest.mark.parametrize("path", ["/api/cancel?id=x", "/api/heartbeat"])
+def test_a_reply_that_ignores_the_body_is_not_lost_to_a_reset(ui: Ui, path: str) -> None:
+    origin = f"Origin: http://127.0.0.1:{ui.port}\r\n"
+    body = b'{"padding": "' + b"x" * 200 + b'"}'
+    got = _reply_to_a_late_reader(ui, path, body, "application/json", origin)
+    assert " 200 " in got, got
+
+
+def test_a_403_for_an_upload_with_a_body_is_not_lost_to_a_reset(ui: Ui) -> None:
+    got = _reply_to_a_late_reader(
+        ui,
+        "/api/upload?name=a.step",
+        STEP_HEAD + b"x" * 500,
+        "application/octet-stream",
+        token="wrong",
+    )
+    assert " 403 " in got, got
+    assert not ui.started
+
+
+def test_a_413_is_not_lost_to_a_reset(ui: Ui) -> None:
+    ui.app.max_upload_bytes = 1000
+    got = _reply_to_a_late_reader(
+        ui, "/api/upload?name=a.step", STEP_HEAD + b"x" * 2000, "application/octet-stream"
+    )
+    assert " 413 " in got, got
+    assert not ui.started
+
+
+def test_a_refused_upload_is_not_lost_to_a_reset(ui: Ui) -> None:
+    got = _reply_to_a_late_reader(
+        ui, "/api/upload?name=a.step", b"MZ not step" * 200, "application/octet-stream"
+    )
+    assert " 415 " in got, got
 
 
 # ------------------------------------------------------------- validation (S4)
