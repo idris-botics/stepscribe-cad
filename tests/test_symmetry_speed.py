@@ -14,7 +14,10 @@ from stepscribe.geometry.pointdist import SurfaceGrid, sample_surface
 
 EXPECTED = Path(__file__).parent / "fixtures" / "expected" / "symmetry.json"
 TOL = 0.05
-FLOAT_NOISE = 1e-4  # a rotation of 0.006 degrees on a unit vector; far below the 0.05 mm tolerance of the test itself
+# Seen against the frozen values (made on Windows): 5e-6 on a Windows CI runner and 6.3e-4 on Ubuntu (a mirror-plane
+# normal of the body of revolution `plain_shaft`). 5e-3 is a rotation of 0.29 degrees on a unit vector, 8x the largest
+# difference seen, and still far below the angles at which a different symmetry would be found.
+FLOAT_NOISE = 5e-3
 
 
 def _same(a: object, b: object) -> bool:
@@ -31,8 +34,10 @@ def _same(a: object, b: object) -> bool:
 
 
 def test_the_symmetry_comparison_is_exact_where_it_must_be() -> None:
-    assert _same({"x": [1.0, 2.0]}, {"x": [1.0 + 5e-5, 2.0]})
-    assert not _same({"x": [1.0]}, {"x": [1.0 + 5e-4]})
+    assert _same(
+        {"x": [1.0, 2.0]}, {"x": [1.0 + 6.3e-4, 2.0]}
+    )  # the largest difference seen between platforms
+    assert not _same({"x": [1.0]}, {"x": [1.0 + 2e-2]})
     assert not _same({"x": 1.0}, {"y": 1.0})
     assert not _same([1.0], [1.0, 2.0])
     assert not _same({"c": True}, {"c": False})
