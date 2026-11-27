@@ -14,6 +14,29 @@ from stepscribe.geometry.pointdist import SurfaceGrid, sample_surface
 
 EXPECTED = Path(__file__).parent / "fixtures" / "expected" / "symmetry.json"
 TOL = 0.05
+FLOAT_NOISE = 1e-4  # a rotation of 0.006 degrees on a unit vector; far below the 0.05 mm tolerance of the test itself
+
+
+def _same(a: object, b: object) -> bool:
+    """Equal, with numbers within FLOAT_NOISE; strings, keys, list lengths and booleans must match exactly."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) <= FLOAT_NOISE
+    return a == b
+
+
+def test_the_symmetry_comparison_is_exact_where_it_must_be() -> None:
+    assert _same({"x": [1.0, 2.0]}, {"x": [1.0 + 5e-5, 2.0]})
+    assert not _same({"x": [1.0]}, {"x": [1.0 + 5e-4]})
+    assert not _same({"x": 1.0}, {"y": 1.0})
+    assert not _same([1.0], [1.0, 2.0])
+    assert not _same({"c": True}, {"c": False})
+    assert not _same({"d": "at least 2 mirror plane(s)"}, {"d": "2 mirror plane(s)"})
 
 
 def _cube(size: float = 20.0) -> tuple[np.ndarray, np.ndarray]:
@@ -82,6 +105,9 @@ def test_a_point_outside_every_cell_fails_in_a_batch() -> None:
     ],
 )
 def test_symmetry_result_is_unchanged(analyses, name: str) -> None:  # type: ignore[no-untyped-def]
+    # Numbers are compared to FLOAT_NOISE: the direction of a mirror plane of a body of revolution is any direction in a
+    # plane (a degenerate eigenvalue), and the last digits of an eigenvector depend on the BLAS build of the machine.
+    # Text, keys, list lengths and booleans stay exact.
     """Frozen from the code before the change (tests/fixtures/expected/symmetry.json): every field, every part."""
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))[name]
     report = analyses(name).report
@@ -90,4 +116,4 @@ def test_symmetry_result_is_unchanged(analyses, name: str) -> None:  # type: ign
         for p in report.parts
         if p.understanding
     }
-    assert got == expected
+    assert _same(got, expected), f"{got} != {expected}"
