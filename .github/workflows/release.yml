@@ -32,7 +32,7 @@ jobs:
       - run: mypy stepscribe
       - run: python scripts/sync_skills.py --check
       - run: python scripts/check_release.py --tag "${GITHUB_REF_NAME}"
-      - run: xvfb-run -a pytest -q -p no:cacheprovider --junitxml=junit.xml
+      - run: xvfb-run -a pytest -q -p no:cacheprovider -o faulthandler_timeout=900 --junitxml=junit.xml
       - run: python scripts/check_skips.py junit.xml --require-picture-tests
 
   build:
