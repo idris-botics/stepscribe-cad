@@ -17,7 +17,9 @@ permissions:
 
 jobs:
   test:
-    timeout-minutes: 90  # a hung renderer must not hold a runner for hours
+    # A hung renderer must not hold a runner for hours. macOS needs longer: its test jobs took 85 to 91 minutes in the green
+    # runs of release/v2.1 (Linux and Windows take under 45), and the suite has grown since.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 180 || 90 }}
     strategy:
       fail-fast: false
       matrix:
