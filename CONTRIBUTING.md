@@ -25,6 +25,6 @@ Property tests use `hypothesis` (a dev dependency). Locally a property test trie
 
 The agent skill lives in `skills/stepscribe/`. After changing it run `python scripts/sync_skills.py` to update the copies in `plugins/` and `.github/skills/` and the skill zip (CI fails if they differ). `python scripts/check_release.py` checks that the package, plugin and marketplace share one version.
 
-Rules the code follows: no network or LLM calls in the core, deterministic output, every number sourced from the STEP file, tests for new behaviour, full typing (mypy strict). Third-party STEP files stay out of the repository (`robot_steps/` is gitignored).
+Rules the code follows: no network or LLM calls in the core, deterministic output (the same on the same platform and dependency versions; compare numbers with a tolerance in tests that must pass on every platform, see docs/determinism.md), every number sourced from the STEP file, tests for new behaviour, full typing (mypy strict). Third-party STEP files stay out of the repository (`robot_steps/` is gitignored).
 
 Files use LF line endings (`.gitattributes` enforces this).
