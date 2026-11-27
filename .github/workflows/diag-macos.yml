@@ -1,0 +1,50 @@
+name: Diagnose the macOS hang (throwaway branch, never merged)
+
+# The macOS test jobs of the batch stalled at exactly 29 % of the suite (test 721 to 792 in collection order) on 3.11 to 3.14.
+# This runs verbose, so the last line of the log names the test that does not finish, and dumps every thread's stack after 5
+# minutes inside one test. It only runs when a branch named diag/** is pushed.
+on:
+  push:
+    branches: ["diag/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  files-around-the-stall:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: "20"
+      - run: python -m pip install -e ".[dev,mcp,llm]"
+      - name: The files around the stall, one test per line
+        timeout-minutes: 40
+        run: >
+          pytest -v -p no:cacheprovider -o faulthandler_timeout=300
+          tests/test_image_failures.py tests/test_image_features.py tests/test_image_hole_map.py
+          tests/test_image_kinematic.py tests/test_image_links.py tests/test_image_no_names.py
+          tests/test_image_ranges.py tests/test_image_section.py tests/test_image_sets.py
+          tests/test_image_three_view.py tests/test_image_walls.py tests/test_image_weak_spots.py
+          tests/test_include_groups.py tests/test_inertia_agreement.py tests/test_inside_facts.py
+
+  whole-suite-verbose:
+    runs-on: macos-latest
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: "20"
+      - run: python -m pip install -e ".[dev,mcp,llm]"
+      - name: The whole suite, one test per line
+        timeout-minutes: 120
+        run: pytest -v -p no:cacheprovider -o faulthandler_timeout=300
