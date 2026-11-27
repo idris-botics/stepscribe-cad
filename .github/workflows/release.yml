@@ -22,8 +22,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
-      - name: The tagged commit has a successful CI run
-        run: test "$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq length)" = "1"
+      # A pull-request run of ci.yml has no macOS job, so only a push or a manual (workflow_dispatch) run, which run the full matrix, counts.
+      - name: The tagged commit has a successful full-matrix CI run
+        run: test "$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success --limit 30 --json event --jq '[.[]|select(.event=="push" or .event=="workflow_dispatch")]|length')" -ge 1
       - run: python -m pip install -e ".[dev,mcp,llm]"
       - run: ruff check .
       - run: ruff format --check .
