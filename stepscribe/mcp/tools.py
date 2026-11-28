@@ -586,47 +586,10 @@ def _copy_export(result: Any, dest: Path) -> Path:
 
 @_report_tool
 def diff(path_a: str, path_b: str) -> str:
-    """What changed between two versions of a design (parts by name, BOM, counts)."""
-    ra, rb = _need_report(path_a), _need_report(path_b)
-    pa = {p.name: p for p in ra.parts}
-    pb = {p.name: p for p in rb.parts}
-    lines: list[str] = []
-    for name in sorted(pb.keys() - pa.keys()):
-        lines.append(f"- Added part {name} ({shape_label(pb[name].shape_class)}).")
-    for name in sorted(pa.keys() - pb.keys()):
-        lines.append(f"- Removed part {name}.")
-    for name in sorted(pa.keys() & pb.keys()):
-        lines.extend(_part_changes(pa[name], pb[name]))
-    qa = {b.name: b.quantity for b in ra.assembly.bom} if ra.assembly else {}
-    qb = {b.name: b.quantity for b in rb.assembly.bom} if rb.assembly else {}
-    for name in sorted(qa.keys() & qb.keys()):
-        if qa[name] != qb[name]:
-            lines.append(f"- Quantity of {name} changed from {qa[name]} to {qb[name]}.")
-    ja = len(ra.assembly.fasteners) if ra.assembly else 0
-    jb = len(rb.assembly.fasteners) if rb.assembly else 0
-    if ja != jb:
-        lines.append(f"- Fastener joints changed from {ja} to {jb}.")
-    return "\n".join(lines) or "No differences found in parts, quantities or joints."
+    """What changed between two versions of a design: parts, holes, positions, touches, quantities, joints, weak spots, mass."""
+    from stepscribe.compare.describe import describe_text
 
-
-def _part_changes(a: Part, b: Part) -> list[str]:
-    out: list[str] = []
-    if a.content_hash == b.content_hash:
-        return out
-    if abs(a.mass.volume_mm3 - b.mass.volume_mm3) > 1e-3 * max(a.mass.volume_mm3, 1.0):
-        out.append(
-            f"- {a.name}: volume {fmt(a.mass.volume_mm3, 1)} → {fmt(b.mass.volume_mm3, 1)} mm³."
-        )
-    sa, sb = a.obb.size_sorted, b.obb.size_sorted
-    if any(abs(x - y) > 0.01 for x, y in zip(sa, sb, strict=True)):
-        out.append(
-            f"- {a.name}: size {' × '.join(fmt(v) for v in sa)} → {' × '.join(fmt(v) for v in sb)} mm."
-        )
-    ha = sorted(round(h.diameter_mm, 2) for h in a.holes)
-    hb = sorted(round(h.diameter_mm, 2) for h in b.holes)
-    if ha != hb:
-        out.append(f"- {a.name}: holes {len(ha)} → {len(hb)} (diameters {ha} → {hb}).")
-    return out or [f"- {a.name}: geometry changed (content hash differs)."]
+    return describe_text(_need_report(path_a), _need_report(path_b))
 
 
 TOOLS: dict[str, Any] = {

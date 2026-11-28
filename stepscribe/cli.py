@@ -19,7 +19,7 @@ from rich.table import Table
 from stepscribe import __version__, config, envcheck, limits, timings
 from stepscribe import cache as cache_mod
 from stepscribe.analysis import AnalyzeOptions
-from stepscribe.batch import Job, options_dict, run_jobs, write_index
+from stepscribe.batch import Job, options_dict, output_names, run_jobs, write_index
 from stepscribe.errors import FriendlyGroup
 from stepscribe.geometry.occ_utils import occt_version
 from stepscribe.io.discovery import find_step_files
@@ -148,7 +148,11 @@ def _run(
         ]
         timeout_s *= len(files)
     else:
-        todo = [Job(path=str(f), **jobs_tpl) for f in files]
+        names = output_names(files)
+        for f in files:
+            if f in names:
+                typer.echo(f"{f.name}: written as {names[f]} (another input has the same name)")
+        todo = [Job(path=str(f), out_name=names.get(f), **jobs_tpl) for f in files]
     results: list[dict[str, Any]] = []
     if len(todo) > 1:
         with Progress(
@@ -638,6 +642,39 @@ def analyze(
     _summary(results)
     if any(r["status"] != "ok" for r in results):
         raise typer.Exit(1)
+
+
+@app.command()
+def diff(
+    old: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, help="The earlier STEP file.")
+    ],
+    new: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="The later STEP file.")],
+    material: Annotated[
+        str | None, typer.Option(help="Material keyword (lets the total mass be compared).")
+    ] = None,
+    density: Annotated[float | None, typer.Option(help="Density in g/cm3.")] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Also write the text to this file.")
+    ] = None,
+) -> None:
+    """Say what changed between two versions of a design: parts, holes, positions, quantities, joints, weak spots, mass."""
+    from stepscribe.api import analyze_full
+    from stepscribe.compare.describe import describe_text
+
+    opts = _options(material, density, "+Z", "-Y", False, config.FLOAT_PRECISION, True, False)
+    reports = []
+    for path in (old, new):
+        with console.status(f"analysing {path.name}..."):
+            report = analyze_full(path, opts).report
+        if report.errors or not report.parts:
+            console.print(f"[red]{path.name} could not be read as a STEP file.[/red]")
+            raise typer.Exit(2)
+        reports.append(report)
+    text = describe_text(reports[0], reports[1])
+    typer.echo(text)
+    if out is not None:
+        out.write_text(text + "\n", encoding="utf-8", newline="\n")
 
 
 @app.command("init-context")
