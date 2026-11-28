@@ -225,12 +225,18 @@ def cylindrical_fit(
     return best
 
 
-def detect_contacts(instances: list[InstanceData], tracker: Tracker | None = None) -> list[Contact]:
+def detect_contacts(
+    instances: list[InstanceData],
+    tracker: Tracker | None = None,
+    faces: dict[str, PartFaces] | None = None,
+) -> list[Contact]:
     """All contacts and near misses between instance pairs."""
     if len(instances) < 2:
         return []
     with timings.stage("assembly.contacts.part_faces"):
-        cache = {i.part_id: part_faces(i.ap.geom) for i in instances}
+        cache = (
+            faces if faces is not None else {i.part_id: part_faces(i.ap.geom) for i in instances}
+        )
     lo = np.array([i.bounds[0] for i in instances]) - config.NEAR_MISS_MAX
     hi = np.array([i.bounds[1] for i in instances]) + config.NEAR_MISS_MAX
     candidates = [

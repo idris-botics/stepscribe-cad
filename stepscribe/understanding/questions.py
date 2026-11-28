@@ -240,9 +240,16 @@ def generate_questions(
                 1.0 - roles[0].confidence,
             )
     if asm is not None:
+        from stepscribe.understanding.intent import is_joined, joined_instance_pairs, parse_intent
+
+        try:
+            stated = joined_instance_pairs(parse_intent(ctx), report)
+        except ValueError:
+            stated = []  # a malformed section is reported where it is applied
         for rel in asm.relations:
             if (
                 rel.predicate == "rests_on"
+                and not is_joined(rel.subject, rel.object, stated)
                 and not _fastened(report, rel.subject, rel.object)
                 and not _jointed(report, rel.subject, rel.object)
             ):

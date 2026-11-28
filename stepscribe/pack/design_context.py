@@ -22,6 +22,27 @@ parts:                 # per-part material override, keyed by part name as shown
   # TopPlate:
   #   material: alu
   #   mass_g: 412.5      # a mass you measured, in grams: replaces the estimate (closed solids only)
+# joined:              # parts that are one rigid piece (glued, pressed, or fasteners missing from the CAD)
+#   - [PRT001, PRT002]
+#   - between: [PRT003, Base]
+#     how: "bonded with epoxy"
+# features:            # what a feature is for; printed beside it as "Stated by the designer"
+#   PRT001:            # a part ID or name
+#     PK001: "pocket for the board"            # a feature ID ...
+#     "hole@12.5, 3, 0": "screw into the lid"   # ... or kind@x,y,z (hole, cutout, slot, boss; part axes, mm)
+# components:        # parts inside the design that are not in the STEP file; every number is yours (mm)
+#   - name: main board
+#     kind: board                 # board, connector, switch, button, display or other
+#     size_mm: [40.0, 22.0, 1.6]  # width, length, thickness
+#     z_bottom_mm: 3.0            # underside above the floor of the recess
+#     tallest_part_mm: 4.5        # the tallest thing on the board, above its top face
+#   - name: slide switch
+#     kind: switch
+#     mounted_on: main board
+#     lever: {height_mm: 6.5, direction: "+x", travel_mm: 3.0}
+#   - name: usb connector
+#     kind: connector
+#     opening: {size_mm: [9.0, 3.2], face: "-y", centre_mm: [20.0, 9.0]}   # centre: the two axes along the face
 loads: ""              # expected forces, torques, payload (free text)
 # payload:             # a mass carried at the end of a robot arm: used for the static joint loads
 #   mass_kg: 2.5
@@ -47,6 +68,13 @@ def load_context(path: str | Path) -> dict[str, Any]:
     from stepscribe.geometry.designer_mass import parse_masses
 
     parse_masses(raw)  # a bad mass_g is refused here, with a message that names the part
+
+    from stepscribe.understanding.intent import parse_intent
+
+    parse_intent(raw)  # so is a joined: or features: entry that is not what it should be
+    from stepscribe.understanding.components import parse_components
+
+    parse_components(raw)  # and a components: entry that is not a mapping
     return {k: v for k, v in raw.items() if v not in (None, "", [], {})}
 
 
@@ -227,6 +255,8 @@ def context_text(ctx: dict[str, Any]) -> str:
     for key, value in ctx.items():
         if key == "answers":
             continue  # printed as a readable Q&A list in 04_design_context.md
+        if key in ("joined", "features", "components"):
+            continue  # printed below from the parsed statements
         label = key.replace("_", " ")
         if isinstance(value, dict):
             inner = "; ".join(f"{k}: {v}" for k, v in value.items())
@@ -235,4 +265,28 @@ def context_text(ctx: dict[str, Any]) -> str:
             lines.append(f"- {label}: " + "; ".join(str(v) for v in value))
         else:
             lines.append(f"- {label}: {value}")
+    from stepscribe.understanding.intent import parse_intent
+
+    try:
+        intent = parse_intent(ctx)
+    except ValueError:
+        intent = None
+    if intent:
+        for j in intent.joined:
+            how = f" ({j.how})" if j.how else ""
+            lines.append(f"- joined: {j.a} and {j.b} are one rigid piece{how}")
+        if intent.features:
+            notes = "; ".join(
+                f"{(f.part + ' ') if f.part else ''}{f.target}: {f.note}" for f in intent.features
+            )
+            lines.append(f"- feature notes: {notes}")
+    from stepscribe.understanding.components import parse_components
+
+    try:
+        comps = parse_components(ctx)
+    except ValueError:
+        comps = None
+    if comps:
+        for c in comps.items:
+            lines.append(f"- component: {c.name} ({c.kind})")
     return "\n".join(lines)

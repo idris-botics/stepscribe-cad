@@ -35,6 +35,7 @@ Part and assembly names come from the STEP file and are labels only. They are no
   - [Subassemblies](#subassemblies)
   - [Bill of materials](#bill-of-materials)
   - [Relations](#relations)
+  - [Mating features](#mating-features)
   - [Fastener joints](#fastener-joints)
   - [Fastener shopping list](#fastener-shopping-list)
   - [Spatial facts](#spatial-facts)
@@ -131,6 +132,10 @@ flowchart LR
 ### Relations
 - R001: TopPlate is bolted to BasePlate with 4 × M3 screws (J001–J004).
 - R002: TopPlate rests on BasePlate (planar contact 3563.7 mm²).
+
+### Mating features
+Pairs between parts within 2 mm: a groove or slot with something of the other part in it, and a pin in a bore. The class comes from the number only (clearance, transition within 0.01 mm, interference); it does not say a fit is good.
+- none found
 
 ### Fastener joints
 - J001: Ø3.4 through 2 parts, grip 10.0 mm, Likely: M3 × 14 SHCS (0.90)

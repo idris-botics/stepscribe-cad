@@ -262,6 +262,13 @@
           },
           "title": "Fastener Shopping List",
           "type": "array"
+        },
+        "mates": {
+          "items": {
+            "$ref": "#/$defs/Mate"
+          },
+          "title": "Mates",
+          "type": "array"
         }
       },
       "required": [
@@ -2370,6 +2377,89 @@
         "centroid"
       ],
       "title": "MassProperties",
+      "type": "object"
+    },
+    "Mate": {
+      "additionalProperties": false,
+      "description": "A feature of one part that meets a feature of another, and the gap between them (see assembly/mating.py).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "groove_rib",
+            "pin_hole"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "instance_a": {
+          "title": "Instance A",
+          "type": "string"
+        },
+        "instance_b": {
+          "title": "Instance B",
+          "type": "string"
+        },
+        "feature_a": {
+          "title": "Feature A",
+          "type": "string"
+        },
+        "feature_b": {
+          "title": "Feature B",
+          "type": "string"
+        },
+        "clearance_mm": {
+          "title": "Clearance Mm",
+          "type": "number"
+        },
+        "gap_a_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap A Mm"
+        },
+        "gap_b_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap B Mm"
+        },
+        "fit": {
+          "enum": [
+            "clearance",
+            "transition",
+            "interference"
+          ],
+          "title": "Fit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "instance_a",
+        "instance_b",
+        "feature_a",
+        "feature_b",
+        "clearance_mm",
+        "fit"
+      ],
+      "title": "Mate",
       "type": "object"
     },
     "Mechanism": {
