@@ -10,13 +10,21 @@
 A blank line or a line starting with ``#`` is skipped. An entry with no reason, no valid date, or a date in the
 past fails the check (so an ignore cannot be left behind). Everything else is passed to pip-audit as
 ``--ignore-vuln``.
+
+What is audited: by default a fresh virtual environment with no pip and no setuptools, into which the project is
+installed with its extras (``--extras dev,mcp,llm``), so the packages audited are the ones the project resolves to and
+nothing from the machine's preinstalled tools (the Python 3.11 runner image ships a setuptools with advisories the
+project neither uses nor ships). ``--current`` audits the running environment as before.
 """
 
 from __future__ import annotations
 
+import argparse
 import datetime as dt
 import subprocess
 import sys
+import tempfile
+import venv
 from pathlib import Path
 
 IGNORE_FILE = Path(__file__).resolve().parent.parent / "audit-ignore.txt"
@@ -52,17 +60,62 @@ def read_ignores(text: str, today: dt.date) -> tuple[list[str], list[str]]:
     return ids, problems
 
 
-def main() -> int:
+PROJECT = Path(__file__).resolve().parent.parent
+DEFAULT_EXTRAS = "dev,mcp,llm"
+
+
+def audit_command(ignores: list[str], site_packages: Path | None) -> list[str]:
+    """The pip-audit command line: the packages under *site_packages*, or the running environment when it is None."""
+    cmd = [sys.executable, "-m", "pip_audit", "--skip-editable"]
+    if site_packages is not None:
+        cmd += ["--path", str(site_packages)]
+    for vuln in ignores:
+        cmd += ["--ignore-vuln", vuln]
+    return cmd
+
+
+def bare_venv(directory: Path) -> Path:
+    """A virtual environment with nothing installed (no pip, no setuptools); the path of its python."""
+    venv.EnvBuilder(with_pip=False, clear=True).create(directory)
+    scripts = directory / ("Scripts" if sys.platform == "win32" else "bin")
+    return scripts / ("python.exe" if sys.platform == "win32" else "python")
+
+
+def site_packages_of(python: Path) -> Path:
+    out = subprocess.check_output(
+        [str(python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"], text=True
+    )
+    return Path(out.strip())
+
+
+def install_project(python: Path, extras: str) -> None:
+    """Install the project with its extras into the venv, using the running interpreter's pip."""
+    target = f"{PROJECT}[{extras}]" if extras else str(PROJECT)
+    subprocess.check_call([sys.executable, "-m", "pip", "--python", str(python), "install", target])
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap.add_argument(
+        "--extras", default=DEFAULT_EXTRAS, help="extras installed into the fresh environment"
+    )
+    ap.add_argument(
+        "--current", action="store_true", help="audit the running environment, not a fresh one"
+    )
+    args = ap.parse_args(argv)
     text = IGNORE_FILE.read_text(encoding="utf-8") if IGNORE_FILE.is_file() else ""
     ids, problems = read_ignores(text, dt.date.today())
     if problems:
         for p in problems:
             print(f"audit-ignore.txt: {p}", file=sys.stderr)
         return 2
-    cmd = [sys.executable, "-m", "pip_audit", "--skip-editable"]
-    for vuln in ids:
-        cmd += ["--ignore-vuln", vuln]
-    return subprocess.call(cmd)
+    if args.current:
+        return subprocess.call(audit_command(ids, None))
+    with tempfile.TemporaryDirectory(prefix="stepscribe-audit-") as tmp:
+        python = bare_venv(Path(tmp) / "venv")
+        install_project(python, args.extras)
+        print(f"auditing a fresh environment built from the project ({args.extras or 'no extras'})")
+        return subprocess.call(audit_command(ids, site_packages_of(python)))
 
 
 if __name__ == "__main__":

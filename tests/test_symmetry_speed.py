@@ -14,6 +14,34 @@ from stepscribe.geometry.pointdist import SurfaceGrid, sample_surface
 
 EXPECTED = Path(__file__).parent / "fixtures" / "expected" / "symmetry.json"
 TOL = 0.05
+# Seen against the frozen values (made on Windows): 5e-6 on a Windows CI runner and 6.3e-4 on Ubuntu (a mirror-plane
+# normal of the body of revolution `plain_shaft`). 5e-3 is a rotation of 0.29 degrees on a unit vector, 8x the largest
+# difference seen, and still far below the angles at which a different symmetry would be found.
+FLOAT_NOISE = 5e-3
+
+
+def _same(a: object, b: object) -> bool:
+    """Equal, with numbers within FLOAT_NOISE; strings, keys, list lengths and booleans must match exactly."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) <= FLOAT_NOISE
+    return a == b
+
+
+def test_the_symmetry_comparison_is_exact_where_it_must_be() -> None:
+    assert _same(
+        {"x": [1.0, 2.0]}, {"x": [1.0 + 6.3e-4, 2.0]}
+    )  # the largest difference seen between platforms
+    assert not _same({"x": [1.0]}, {"x": [1.0 + 2e-2]})
+    assert not _same({"x": 1.0}, {"y": 1.0})
+    assert not _same([1.0], [1.0, 2.0])
+    assert not _same({"c": True}, {"c": False})
+    assert not _same({"d": "at least 2 mirror plane(s)"}, {"d": "2 mirror plane(s)"})
 
 
 def _cube(size: float = 20.0) -> tuple[np.ndarray, np.ndarray]:
@@ -82,6 +110,9 @@ def test_a_point_outside_every_cell_fails_in_a_batch() -> None:
     ],
 )
 def test_symmetry_result_is_unchanged(analyses, name: str) -> None:  # type: ignore[no-untyped-def]
+    # Numbers are compared to FLOAT_NOISE: the direction of a mirror plane of a body of revolution is any direction in a
+    # plane (a degenerate eigenvalue), and the last digits of an eigenvector depend on the BLAS build of the machine.
+    # Text, keys, list lengths and booleans stay exact.
     """Frozen from the code before the change (tests/fixtures/expected/symmetry.json): every field, every part."""
     expected = json.loads(EXPECTED.read_text(encoding="utf-8"))[name]
     report = analyses(name).report
@@ -90,4 +121,4 @@ def test_symmetry_result_is_unchanged(analyses, name: str) -> None:  # type: ign
         for p in report.parts
         if p.understanding
     }
-    assert got == expected
+    assert _same(got, expected), f"{got} != {expected}"

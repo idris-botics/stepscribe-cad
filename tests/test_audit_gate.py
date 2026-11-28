@@ -50,3 +50,26 @@ def test_ci_has_python_314_and_a_blocking_audit() -> None:
     assert "continue-on-error" not in ci
     assert ci.count("scripts/audit_gate.py") == 2
     assert "cron:" in (ROOT / ".github" / "workflows" / "audit.yml").read_text(encoding="utf-8")
+
+
+def test_the_audit_command_covers_the_fresh_environment_only_when_given_one(tmp_path: Path) -> None:
+    here = gate.audit_command(["PYSEC-1"], None)
+    assert "--path" not in here and here[-2:] == ["--ignore-vuln", "PYSEC-1"]
+    fresh = gate.audit_command(["PYSEC-1"], tmp_path / "site")
+    assert fresh[fresh.index("--path") + 1] == str(tmp_path / "site")
+    assert fresh[-2:] == ["--ignore-vuln", "PYSEC-1"]
+
+
+def test_the_fresh_environment_holds_nothing_the_project_did_not_resolve(tmp_path: Path) -> None:
+    """No pip and no setuptools: the machine's preinstalled tools cannot reach the audit."""
+    python = gate.bare_venv(tmp_path / "venv")
+    site = gate.site_packages_of(python)
+    assert site.is_dir() and site.is_relative_to(tmp_path)
+    assert [p.name for p in site.iterdir() if not p.name.startswith("__")] == []
+
+
+def test_ci_audits_a_fresh_environment_not_the_runner_image() -> None:
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "--current" not in ci  # the gate runs in its default, fresh, mode
+    assert "setuptools" not in ci  # no workaround on the runner's own tools
+    assert "--extras dev,robot" in ci and "--extras dev,mcp,llm" in ci
