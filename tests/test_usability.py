@@ -209,3 +209,91 @@ def test_large_media_never_ends_up_in_the_sdist(tmp_path: Path) -> None:
     assert not any(n.endswith("demo.mp4") or n.endswith("shot.png") for n in names)
     assert any(n.endswith("docs/guide.md") for n in names)
     assert sdist.stat().st_size < 1024 * 1024
+
+
+def _release_script():  # type: ignore[no-untyped-def]
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "check_release_for_tests", ROOT / "scripts" / "check_release.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_sdist_holds_only_allowed_top_level_entries(tmp_path: Path) -> None:
+    """Private notes that are hidden from git by .git/info/exclude (not by .gitignore) must not ship.
+
+    F004: a sdist built on a developer machine carried `_local/`, the `*_PROMPT.md` files, build
+    reports and the review folder, because the build backend reads only .gitignore.
+    """
+    pytest.importorskip("build")
+    import shutil
+    import tarfile
+
+    allowed = _release_script().SDIST_TOP_LEVEL
+    proj = tmp_path / "proj"
+    for folder in ("stepscribe", "schema", "scripts", "_local/backup", "IMPROVEMENT_PLAN"):
+        (proj / folder).mkdir(parents=True)
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copy(ROOT / name, proj / name)
+    (proj / "stepscribe" / "__init__.py").write_text('__version__ = "0.0.1"\n', encoding="utf-8")
+    (proj / "schema" / "report.schema.json").write_text("{}\n", encoding="utf-8")
+    (proj / "scripts" / "tool.py").write_text("x = 1\n", encoding="utf-8")
+    decoys = [
+        "_local/backup/part.step",
+        "IMPROVEMENT_PLAN/notes.md",
+        "COPILOT_PROMPT.md",
+        "BUILD_REPORT.md",
+        "BUILD_GUIDE.md",
+        "TOMORROW_CHECKLIST.md",
+        "stepscribe logo.png",
+    ]
+    for rel in decoys:
+        (proj / rel).write_text("private\n", encoding="utf-8")
+    run_build("--sdist", "--outdir", str(tmp_path / "out"), cwd=proj)
+    sdist = next((tmp_path / "out").glob("*.tar.gz"))
+    with tarfile.open(sdist) as tf:
+        names = tf.getnames()
+    tops = {n.split("/")[1] for n in names if "/" in n}
+    assert tops <= set(allowed), f"entries outside the allow-list: {sorted(tops - set(allowed))}"
+    assert any(n.endswith("schema/report.schema.json") for n in names)
+    assert not any(n.endswith(("part.step", "notes.md", "_PROMPT.md")) for n in names)
+
+
+def test_release_check_rejects_a_sdist_with_private_entries(tmp_path: Path) -> None:
+    import io
+    import tarfile
+
+    problems_for = _release_script().sdist_problems
+    bad = tmp_path / "stepscribe_cad-9.9.9.tar.gz"
+    with tarfile.open(bad, "w:gz") as tf:
+        for name in ("stepscribe_cad-9.9.9/LICENSE", "stepscribe_cad-9.9.9/_local/a.step"):
+            info = tarfile.TarInfo(name)
+            info.size = 3
+            tf.addfile(info, io.BytesIO(b"abc"))
+    problems = problems_for(bad)
+    assert any("outside the allow-list" in p and "_local" in p for p in problems), problems
+
+    good = tmp_path / "stepscribe_cad-9.9.8.tar.gz"
+    with tarfile.open(good, "w:gz") as tf:
+        for name in ("stepscribe_cad-9.9.8/LICENSE", "stepscribe_cad-9.9.8/stepscribe/cli.py"):
+            info = tarfile.TarInfo(name)
+            info.size = 3
+            tf.addfile(info, io.BytesIO(b"abc"))
+    assert problems_for(good) == []
+
+
+def test_release_check_rejects_an_oversized_sdist(tmp_path: Path) -> None:
+    import os
+    import tarfile
+
+    problems_for = _release_script().sdist_problems
+    big = tmp_path / "stepscribe_cad-9.9.9.tar.gz"
+    payload = tmp_path / "blob"
+    payload.write_bytes(os.urandom(21 * 1024 * 1024))
+    with tarfile.open(big, "w:gz") as tf:
+        tf.add(payload, arcname="stepscribe_cad-9.9.9/LICENSE")
+    assert any("MB" in p and "limit" in p for p in problems_for(big))

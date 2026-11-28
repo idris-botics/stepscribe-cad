@@ -8,9 +8,7 @@ import re
 from pathlib import Path
 
 import numpy as np
-from OCP.BRepAdaptor import BRepAdaptor_Curve
 from OCP.BRepGProp import BRepGProp
-from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GProp import GProp_GProps
 from PIL import Image, ImageDraw
 
@@ -18,8 +16,7 @@ from stepscribe.analysis import AnalyzeOptions
 from stepscribe.api import analyze_full
 from stepscribe.assembly import build_instances
 from stepscribe.describe.phrases import fmt
-from stepscribe.geometry.occ_utils import as_edge, edges_of, to_np
-from stepscribe.geometry.sections import section_shape
+from stepscribe.geometry.sections import section_polylines, section_shape
 
 IMAGE_SIZE = (1200, 900)
 MARGIN = 60
@@ -36,18 +33,6 @@ def parse_plane(text: str) -> tuple[np.ndarray, np.ndarray]:
     normal = np.zeros(3)
     normal[idx] = 1.0
     return normal * float(m.group(2)), normal
-
-
-def _polylines(shape) -> list[np.ndarray]:  # type: ignore[no-untyped-def]
-    out = []
-    for e in edges_of(shape):
-        curve = BRepAdaptor_Curve(as_edge(e))
-        sampler = GCPnts_QuasiUniformDeflection(curve, 0.05)
-        if sampler.IsDone() and sampler.NbPoints() >= 2:
-            out.append(
-                np.array([to_np(sampler.Value(i)) for i in range(1, sampler.NbPoints() + 1)])
-            )
-    return out
 
 
 def section_file(path: str | Path, plane: str, part: str | None, out: str | Path) -> str:
@@ -85,7 +70,7 @@ def section_file(path: str | Path, plane: str, part: str | None, out: str | Path
         area = float(props.Mass())
         if area <= 1e-6:
             continue
-        polys = _polylines(sec)
+        polys = section_polylines(sec)
         pts = np.vstack(polys)
         lo, hi = pts.min(axis=0)[keep], pts.max(axis=0)[keep]
         summary.append(

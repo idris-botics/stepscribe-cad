@@ -250,7 +250,7 @@ def list_cutouts(path: str, part: str | None = None) -> str:
         for c in p.cutouts:
             r = cutout_row(c, p)
             rows.append(
-                f"| {p.id} | {r['id']} | {r['kind']} | {r['levels']} | {r['depth']} | {r['edge']} | {r['also']} |"
+                f"| {p.id} | {r['id']} | {r['kind']} | {r['role']} | {r['levels']} | {r['depth']} | {r['edge']} | {r['also']} |"
             )
     if not rows:
         return "No cut-outs found."
