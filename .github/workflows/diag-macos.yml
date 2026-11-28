@@ -24,23 +24,19 @@ jobs:
         with:
           node-version: "20"
       - run: python -m pip install -e ".[dev,mcp,llm]"
-      - name: At minutes 52 and 54 take a native stack of pytest and print its main thread whole; at minute 56 send it SIGABRT
+      - name: At minutes 52 and 54 take a native stack of pytest and print every thread whole
         run: |
           nohup bash -c 'start=$(date +%s); while true; do
             sleep 20; mins=$(( ($(date +%s)-start)/60 ))
             pid=$(pgrep -f "bin/pytest" | head -1)
             echo "=== watch $(date -u +%H:%M:%S) minute $mins pid=$pid"
             [ -n "$pid" ] && ps -o pid,rss,pcpu,state,etime -p $pid
+            [ "$mins" = 52 ] && ps -axo pid,ppid,stat,pcpu,rss,etime,command | grep -E "[P]ython|[p]ytest" | cut -c1-170
             if [ -n "$pid" ] && { [ "$mins" = 52 ] || [ "$mins" = 54 ]; } && [ ! -f /tmp/sampled_$mins ]; then
               touch /tmp/sampled_$mins
               sample $pid 2 -file /tmp/sample_$mins.txt > /dev/null 2>&1
-              echo "--- main thread of pid $pid, minute $mins (lines 20 to 80 of the sample, unfiltered)"
-              sed -n 20,80p /tmp/sample_$mins.txt
-            fi
-            if [ -n "$pid" ] && [ "$mins" = 56 ] && [ ! -f /tmp/aborted ]; then
-              touch /tmp/aborted
-              echo "--- SIGABRT to $pid: pytest enables the fault handler, which prints every Python thread"
-              kill -ABRT $pid
+              echo "--- main thread of pid $pid, minute $mins (lines 20 to 420 of the sample, unfiltered: every thread)"
+              sed -n 20,420p /tmp/sample_$mins.txt
             fi
           done' > watch.log 2>&1 &
           echo started
