@@ -24,37 +24,29 @@ jobs:
         with:
           node-version: "20"
       - run: python -m pip install -e ".[dev,mcp,llm]"
-      - name: Watch the pytest process; from minute 25 take a native stack of it every 5 minutes
+      - name: At minutes 52 and 54 take a native stack of pytest and print its main thread whole; at minute 56 send it SIGABRT
         run: |
-          nohup bash -c 'start=$(date +%s); n=0; while true; do
-            sleep 60; n=$((n+1)); now=$(date +%s); mins=$(( (now-start)/60 ))
+          nohup bash -c 'start=$(date +%s); while true; do
+            sleep 20; mins=$(( ($(date +%s)-start)/60 ))
             pid=$(pgrep -f "bin/pytest" | head -1)
             echo "=== watch $(date -u +%H:%M:%S) minute $mins pid=$pid"
             [ -n "$pid" ] && ps -o pid,rss,pcpu,state,etime -p $pid
-            if [ "$mins" -ge 25 ] && [ $((n % 5)) -eq 0 ] && [ -n "$pid" ]; then
-              echo "--- sample of pid $pid"
-              sample $pid 2 -file /tmp/sample_$pid.txt > /dev/null 2>&1
-              grep -n -E "Call graph|Thread_|com.apple|vtk|OSMesa|NSOpenGL|mach_msg|__psynch|_dispatch|select|poll|read|write|waitpid|pthread_cond" /tmp/sample_$pid.txt | head -60
-              lsof -p $pid 2>/dev/null | tail -25
+            if [ -n "$pid" ] && { [ "$mins" = 52 ] || [ "$mins" = 54 ]; } && [ ! -f /tmp/sampled_$mins ]; then
+              touch /tmp/sampled_$mins
+              sample $pid 2 -file /tmp/sample_$mins.txt > /dev/null 2>&1
+              echo "--- main thread of pid $pid, minute $mins (lines 20 to 80 of the sample, unfiltered)"
+              sed -n 20,80p /tmp/sample_$mins.txt
+            fi
+            if [ -n "$pid" ] && [ "$mins" = 56 ] && [ ! -f /tmp/aborted ]; then
+              touch /tmp/aborted
+              echo "--- SIGABRT to $pid: pytest enables the fault handler, which prints every Python thread"
+              kill -ABRT $pid
             fi
           done' > watch.log 2>&1 &
           echo started
       - name: CI's command with names, junit file on
-        timeout-minutes: 60
+        timeout-minutes: 62
         run: pytest -vv -p no:cacheprovider -o faulthandler_timeout=300 --junitxml=junit.xml
       - name: What the watcher saw
         if: always()
         run: cat watch.log
-
-  one-file:
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with:
-          python-version: "3.12"
-      - run: python -m pip install -e ".[dev,mcp,llm]"
-      - name: Only the file with the stalled test, junit file on
-        timeout-minutes: 20
-        run: pytest -vv -p no:cacheprovider -o faulthandler_timeout=120 --junitxml=junit.xml tests/test_image_weak_spots.py
