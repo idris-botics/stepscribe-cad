@@ -101,7 +101,9 @@ flowchart LR
 
 #### Links (rigid groups)
 
-- L0 (ground): INS001 (BasePlate), INS002 (TopPlate)
+Instances within one link are treated as fixed together. The ground link is modeled as the fixed base; floating links have no joint evidence connecting them to the base.
+
+- L0 (fixed base): INS001 (BasePlate), INS002 (TopPlate)
   - ground evidence: INS001 is named 'BasePlate'
   - ground evidence: touches the lowest plane of the assembly
   - ground evidence: 100% of the largest footprint
