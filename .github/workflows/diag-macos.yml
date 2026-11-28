@@ -1,9 +1,8 @@
 name: Diagnose the macOS hang (throwaway branch, never merged)
 
-# The macOS test jobs of the batch stalled at 29 % of the suite on 3.11 to 3.14 for 2.5 hours; a plain verbose run without
-# --junitxml and without check_release.py did not stall (it reached 48 % in 45 minutes). This runs CI's own command with -vv
-# (the project's addopts "-q" cancels a single -v) so the last line names the stuck test, once with the junit file and once
-# without it. It only runs when a branch named diag/** is pushed.
+# Eight macOS runs of the full suite with --junitxml stalled or crawled; two without it ran on. The same tests got slower and
+# slower (5 s, then 40 s) and a stalled run printed no stack dump: the signature of memory pressure on a small VM rather than a
+# deadlock. This samples memory, swap and the pytest process once a minute while the suite runs with CI's own command.
 on:
   push:
     branches: ["diag/**"]
@@ -12,9 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  as-ci:
+  memory:
     runs-on: macos-latest
-    timeout-minutes: 75
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
@@ -24,24 +23,23 @@ jobs:
         with:
           node-version: "20"
       - run: python -m pip install -e ".[dev,mcp,llm]"
-      - run: python scripts/sync_skills.py --check
-      - run: python scripts/check_release.py
+      - name: The machine
+        run: |
+          sysctl hw.memsize hw.ncpu
+          sw_vers
+      - name: Sample memory once a minute in the background
+        run: |
+          nohup bash -c 'while true; do
+            echo "=== sample $(date -u +%H:%M:%S)"
+            sysctl vm.swapusage
+            vm_stat | head -8
+            ps -axo pid,rss,vsz,pcpu,etime,command | grep -E "[p]ytest|[s]tepscribe" | cut -c1-150
+            sleep 60
+          done' > memory.log 2>&1 &
+          echo started
       - name: CI's command with names, junit file on
         timeout-minutes: 60
         run: pytest -vv -p no:cacheprovider -o faulthandler_timeout=300 --junitxml=junit.xml
-
-  without-junit:
-    runs-on: macos-latest
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
-        with:
-          node-version: "20"
-      - run: python -m pip install -e ".[dev,mcp,llm]"
-      - name: The same, no junit file
-        timeout-minutes: 60
-        run: pytest -vv -p no:cacheprovider -o faulthandler_timeout=300
+      - name: The samples
+        if: always()
+        run: cat memory.log
