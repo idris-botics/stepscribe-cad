@@ -2,8 +2,8 @@
 # Copyright (C) 2026 idris sadiq
 """Does a STEP file hold text that is not valid UTF-8?
 
-ISO 10303-21 files are plain ASCII: a letter outside ASCII is written as an escape code (``\X2\00DC\X0\``
-or ``\X\DC``). Some exporters write the raw bytes of a local code page instead. Those bytes are not
+ISO 10303-21 files are plain ASCII: a letter outside ASCII is written as an escape code (``\\X2\\00DC\\X0\\``
+or ``\\X\\DC``). Some exporters write the raw bytes of a local code page instead. Those bytes are not
 valid UTF-8, and the reader then shows a wrong letter (and can swallow the one after it). The file is only
 checked and a warning is given; no name is repaired or rewritten.
 """
