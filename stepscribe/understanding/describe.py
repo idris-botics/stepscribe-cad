@@ -60,11 +60,11 @@ def _link_motion(model: KinematicModel, group: RigidGroup) -> str:
     relations = []
     for joint in incoming:
         if joint.kind == "fixed_uncertain":
-            relations.append(f"fixed/moving status uncertain relative to {joint.parent_link} via {joint.id}")
-        else:
             relations.append(
-                f"moves relative to {joint.parent_link} via {joint.id}, {joint.kind}"
+                f"fixed/moving status uncertain relative to {joint.parent_link} via {joint.id}"
             )
+        else:
+            relations.append(f"moves relative to {joint.parent_link} via {joint.id}, {joint.kind}")
     return "; ".join(relations)
 
 
