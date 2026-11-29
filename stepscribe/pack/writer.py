@@ -19,6 +19,7 @@ from stepscribe.describe.budget import PackSections, compose_budgeted, rank_part
 from stepscribe.describe.part_describer import level1, level1_short, level2_context
 from stepscribe.io.multi import FILE_NOTE_MARKERS
 from stepscribe.io.report_writer import write_report
+from stepscribe.io.step_text import NON_UTF8_WARNING
 from stepscribe.models.schema import Part, Report
 from stepscribe.pack.design_context import context_text, load_context
 from stepscribe.pack.meshes import DEFAULT_MAX_TRIANGLES, write_link_meshes
@@ -219,6 +220,20 @@ def write_pack(
     ).folder
 
 
+def _append_checks_block(report: Report, folder: Path) -> None:
+    """Add "Checks run on this result" to the read-me, from the files just written. Never costs the pack."""
+    from stepscribe.verify.checks import check_report, checks_block, load_result
+
+    try:
+        _, robot, urdf_text = load_result(folder / "data" / "report.json")
+        block = checks_block(check_report(report, robot, urdf_text))
+        readme = folder / "00_READ_ME_FIRST.md"
+        text = readme.read_text(encoding="utf-8")
+        readme.write_text(text.rstrip("\n") + "\n\n" + block, encoding="utf-8", newline="\n")
+    except Exception:  # noqa: BLE001 - the checks are an extra; the pack is complete without them
+        return
+
+
 def _unconnected_groups(report: Report) -> list[str]:
     """Rigid groups of a robot that no joint reaches (left out of robot.urdf, listed in robot.json)."""
     from stepscribe.pack.robot import build_robot, unconnected_group_ids
@@ -323,6 +338,7 @@ def write_pack_build(
             sources=report.sources,
             frame_hedge=frame_hedge(report.warnings),
             file_notes=[w for w in report.warnings if any(m in w for m in FILE_NOTE_MARKERS)],
+            name_warning=next((w for w in report.warnings if NON_UTF8_WARNING in w), None),
             unconnected_groups=_unconnected_groups(report),
             images_not_drawn=[
                 w.removeprefix("image not drawn: ")
@@ -422,6 +438,7 @@ def write_pack_build(
         urdf = urdf_text(report, link_meshes)
         if urdf is not None:
             put("robot.urdf", urdf)
+    _append_checks_block(report, folder)
     if report.meta.options.get("debug_graphs"):
         import json
 

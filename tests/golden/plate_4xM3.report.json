@@ -1,6 +1,6 @@
 {
   "meta": {
-    "schema_version": "0.7.0",
+    "schema_version": "0.8.0",
     "tool_version": "2.1.0",
     "generated_at": null,
     "source_files": [
@@ -644,7 +644,7 @@
               "max_dev_mm": 0.0
             }
           ],
-          "description": "symmetric: 3 mirror plane(s) and 4-fold rotational symmetry"
+          "description": "symmetric: at least 3 mirror plane(s) and 4-fold rotational symmetry"
         },
         "process": {
           "ranked": [
@@ -729,7 +729,8 @@
         ],
         "mirror_of_part_id": null
       },
-      "name_cleaned": false
+      "name_cleaned": false,
+      "uid": "P-180ac71a"
     }
   ],
   "assembly": null,

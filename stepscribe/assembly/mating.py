@@ -30,6 +30,7 @@ from stepscribe import config
 from stepscribe.assembly.contacts import CYL_COAXIAL_TOL, PartFaces
 from stepscribe.assembly.tree import InstanceData, to_trsf
 from stepscribe.geometry.occ_utils import Vec, transform_shape
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Mate
 
 MATE_RANGE_MM = 2.0  # parts whose boxes are further apart than this are not paired
@@ -230,7 +231,9 @@ def find_mates(instances: list[InstanceData], faces: dict[str, PartFaces]) -> li
         fa, fb = faces[a.part_id], faces[b.part_id]
         raw += _groove_rib(a, fa, b, fb) + _groove_rib(b, fb, a, fa)
         raw += _pin_hole(a, fa, b, fb)
-    raw.sort(key=lambda r: (r.female.id, r.male.id, r.kind, r.feature_a, r.feature_b))
+    raw.sort(
+        key=lambda r: (id_key(r.female.id), id_key(r.male.id), r.kind, r.feature_a, r.feature_b)
+    )
     out = []
     for n, r in enumerate(raw[:MAX_MATES], 1):
         out.append(

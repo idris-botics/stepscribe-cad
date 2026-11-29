@@ -122,6 +122,34 @@ def shape_distance(a: PartShape, b: PartShape) -> float:
     return d + 0.05 * (sum(only.values()) + sum(other.values()))
 
 
+UID_HEX = 8  # hex digits of a uid; lengthened for the parts of one report only if two would collide
+
+
+def part_uid(part: Part, digits: int = UID_HEX) -> str:
+    """``P-`` and the first *digits* hex digits of a sha256 of the part's signature and name.
+
+    The same for the same part in every run, on every machine, wherever the part sits, in whatever order the parts
+    are read, and whatever other parts the design holds. It changes when the signature changes (the volume, the
+    area, the sides, the centre of mass offset or a hole's numbers move by a rounding step, see the module text) or
+    when the name changes. Two parts with one name and one signature are one part and share a uid.
+    """
+    text = part_signature(part) + "\0" + part.name
+    return "P-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:digits]
+
+
+def assign_uids(parts: Sequence[Part]) -> None:
+    """Set ``uid`` on every part. Distinct parts always get distinct uids: on a collision all digits are used."""
+    keys = {p.id: part_signature(p) + "\0" + p.name for p in parts}
+    digests = {k: hashlib.sha256(k.encode("utf-8")).hexdigest() for k in keys.values()}
+    digits = UID_HEX
+    while len({d[:digits] for d in digests.values()}) < len(
+        digests
+    ):  # 2**-33 per pair; never ambiguous
+        digits += 2
+    for p in parts:
+        p.uid = "P-" + digests[keys[p.id]][:digits]
+
+
 def signatures(parts: Sequence[Part]) -> dict[str, str]:
     """``{part id: signature}``."""
     return {p.id: part_signature(p) for p in parts}

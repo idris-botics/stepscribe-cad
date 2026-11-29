@@ -7,8 +7,6 @@ import json
 import re
 from pathlib import Path
 
-from stepscribe.models.schema import SCHEMA_VERSION
-
 ROOT = Path(__file__).resolve().parent.parent
 DOC = (ROOT / "docs" / "schema_0_7_0.md").read_text(encoding="utf-8")
 SCHEMA = json.loads((ROOT / "schema" / "report.schema.json").read_text(encoding="utf-8"))
@@ -19,7 +17,7 @@ def test_the_status_and_the_version_move_together() -> None:
     assert status is not None
     pending = status.group(1).startswith("pending")
     assert pending or status.group(1) == "released in 0.7.0"
-    assert (SCHEMA_VERSION == "0.6.0") if pending else (SCHEMA_VERSION == "0.7.0")
+    assert not pending  # 0.7.0 is history: the current version is checked in test_schema_0_8_0.py
 
 
 def test_what_this_pull_request_adds_is_in_the_schema_and_is_optional() -> None:
