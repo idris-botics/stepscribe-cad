@@ -15,6 +15,7 @@ from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.surfaces import cylinder_params, plane_normal_origin
 from stepscribe.models.schema import Hole, Part, SemanticTag
 from stepscribe.semantics.matcher import point, round_conf
+from stepscribe.semantics.names import hint_name
 
 NAME_CONF = 0.85
 SHAPE_CONF = 0.6
@@ -213,7 +214,7 @@ def _threaded_at_both_ends(blind: list[Hole], length: float) -> bool:
 
 def apply_hardware(geom: PartGeom, part: Part) -> list[SemanticTag]:
     """Set the hardware flags on *part* and return a standoff/fastener tag if any."""
-    guess = guess_from_name(part.name) or guess_from_shape(geom, part)
+    guess = guess_from_name(hint_name(part.name, part.source_file)) or guess_from_shape(geom, part)
     if guess is None:
         return []
     part.likely_purchased_hardware = True

@@ -63,7 +63,7 @@ def axis_label(d: Vec) -> str:
     return f"({fmt(d[0], 2)}, {fmt(d[1], 2)}, {fmt(d[2], 2)})"
 
 
-LEAD_SCREW_RE = re.compile(r"(lead ?screw|leadscrew|trapezoidal|acme|t8(x\d+)?|tr8)", re.I)
+LEAD_SCREW_RE = re.compile(r"(lead ?screw|leadscrew|trapezoidal|acme|\bt8(x\d+)?\b|\btr8\b)", re.I)
 
 
 def is_lead_screw(inst: InstanceData) -> bool:
@@ -1291,6 +1291,19 @@ def _wheel_joints(
     return out
 
 
+def feeder_joint_ids(model: KinematicModel) -> set[str]:
+    """IDs of the joints that only feed a transmission (a gear pair, a belt drive, a lead screw).
+
+    A motor turning a pulley, or the support of a lead screw, is a drive input, not a branch of the mechanism it
+    drives. The topology word and the "serial chain" flag of robot.json both leave these joints out.
+    """
+    return {
+        str(m.parameters["input_joint"])
+        for m in model.mechanisms
+        if m.kind in ("gear_pair", "belt_drive", "lead_screw") and m.parameters.get("input_joint")
+    }
+
+
 def retopology(model: KinematicModel, ctx: KinContext) -> None:
     """Re-classify the topology without the joints that only feed a transmission.
 
@@ -1299,11 +1312,7 @@ def retopology(model: KinematicModel, ctx: KinContext) -> None:
     """
     if model.topology == "closed_loop":
         return
-    feeders = {
-        str(m.parameters["input_joint"])
-        for m in model.mechanisms
-        if m.kind in ("gear_pair", "belt_drive", "lead_screw") and m.parameters.get("input_joint")
-    }
+    feeders = feeder_joint_ids(model)
     if not feeders:
         return
     kept = [j for j in model.joints if j.id not in feeders]

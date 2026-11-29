@@ -19,6 +19,7 @@ from stepscribe.analysis import (
     AnalyzeOptions,
     analyze_brep_file,
     assign_part_ids,
+    base_name,
     bore_chunk,
     may_split_bores,
     memory_advice,
@@ -345,8 +346,20 @@ def analyze_full(
     assign_part_ids([ap.part for ap in parts])
     parts.sort(key=lambda ap: ap.part.id)
     known = {ap.part.name for ap in parts}
+    bodies_of: dict[str, list[str]] = {}
+    for ap in parts:
+        if base_name(ap.part.name) != ap.part.name:
+            bodies_of.setdefault(base_name(ap.part.name), []).append(ap.part.name)
     for name in opts.extra.get("part_masses", {}):
-        if name not in known:
+        if name in known:
+            continue
+        if name in bodies_of:  # a mass is not split between bodies silently
+            body_names = sorted(bodies_of[name])
+            warnings.append(
+                f"design_context.yaml gives mass_g for '{name}', which is {len(body_names)} bodies: give each "
+                f"body its own mass ({', '.join(body_names)}); not used"
+            )
+        else:
             warnings.append(
                 f"design_context.yaml gives mass_g for '{name}', which is not a part name: not used"
             )

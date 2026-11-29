@@ -161,6 +161,18 @@ def build_urdf(robot: dict[str, Any] | None, meshes: dict[str, LinkMeshes] | Non
                 )
             ),
         ]
+    closing = list(robot.get("loop_closures", []))
+    if closing:  # a URDF is one tree: the joints that close a loop stay in robot.json only
+        out += [
+            "  ",
+            *(
+                "  " + _c(x)
+                for x in (
+                    f"Not written: {len(closing)} joint(s) close a loop and are not in this URDF (a URDF "
+                    f"is one tree): {', '.join(closing)}. Add them in your simulator as a constraint.",
+                )
+            ),
+        ]
     out += ["-->", f"<robot name={quoteattr(_name(robot['source']))}>"]
     wrote_note = False
     for link in robot["links"]:

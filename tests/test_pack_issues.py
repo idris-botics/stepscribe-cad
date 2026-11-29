@@ -110,3 +110,63 @@ def test_real_shafts_and_discs_are_still_revolved_bodies(analyses) -> None:  # t
     assert analyses("plain_shaft").report.parts[0].shape_class.label == "shaft"
     assert analyses("round_disc").report.parts[0].shape_class.label == "disc"
     assert analyses("tube").report.parts[0].shape_class.label == "tube"
+
+
+# ------------------------------------------------------------------------------ T016: a safer guess from a part name
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Nylon_Lock_Nut_M3", None),  # hardware word
+        ("steel_ball_nylon_cage", None),  # two material words
+        ("ABS_sensor_bracket", None),
+        ("CF_card_holder", None),
+        ("brass_insert_for_pla", None),
+        ("bracket_alu6061", "alu"),
+        ("cover_PLA", "pla"),
+        ("shaft_steel", "steel"),
+        ("PLA+ cover", "pla"),
+        ("SteelPlate", "steel"),
+    ],
+)
+def test_material_from_part_name(name: str, expected: str | None) -> None:
+    from stepscribe.config import material_from_part_name
+
+    assert material_from_part_name(name) == expected, name
+
+
+def test_the_designers_own_material_text_is_read_as_before() -> None:
+    from stepscribe.config import material_keyword
+
+    assert material_keyword("stainless steel 304") == "steel"
+    assert (
+        material_keyword("nylon lock nut") == "nylon"
+    )  # a typed material is not judged by this rule
+
+
+def test_a_hardware_part_gets_no_mass_from_its_name(tmp_path: Path) -> None:
+    from assembly_fixtures import Node, write_assembly
+    from build123d import Box, Location
+
+    from stepscribe.analysis import AnalyzeOptions
+    from stepscribe.api import analyze_full
+
+    path = write_assembly(
+        tmp_path / "hardware.step",
+        {"Nylon_Lock_Nut_M3": Box(5, 5, 3), "shaft_steel": Box(5, 5, 30)},
+        Node(
+            "Hw",
+            children=[
+                Node("N", "Nylon_Lock_Nut_M3", Location()),
+                Node("S", "shaft_steel", Location((20, 0, 0))),
+            ],
+        ),
+    )
+    parts = {
+        p.name: p
+        for p in analyze_full(
+            path, AnalyzeOptions(no_timestamp=True, understanding=False)
+        ).report.parts
+    }
+    assert parts["Nylon_Lock_Nut_M3"].mass.mass_g is None
+    assert parts["Nylon_Lock_Nut_M3"].mass.material_source == "none"
+    assert parts["shaft_steel"].mass.material_source == "name_guess"

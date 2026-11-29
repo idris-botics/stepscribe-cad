@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -96,29 +97,85 @@ class StepModel:
 
 
 _UNIT_PREFIX = {
-    ".MILLI.": "mm",
-    ".CENTI.": "cm",
+    ".EXA.": "Em",
+    ".PETA.": "Pm",
+    ".TERA.": "Tm",
+    ".GIGA.": "Gm",
+    ".MEGA.": "Mm",
     ".KILO.": "km",
+    ".HECTO.": "hm",
+    ".DECA.": "dam",
+    ".DECI.": "dm",
+    ".CENTI.": "cm",
+    ".MILLI.": "mm",
+    ".MICRO.": "um",
+    ".NANO.": "nm",
+    ".PICO.": "pm",
+    ".FEMTO.": "fm",
+    ".ATTO.": "am",
     "$": "m",
 }
+_CONVERSION_NAME = {"inch": "in", "foot": "ft"}
+_UNIT_CHUNK = 1 << 20  # the file is read in pieces of this many characters
+
+
+def _entities(path: Path) -> Iterator[str]:
+    """The ``;``-terminated entities of a STEP file, read in chunks (a partial one is carried over)."""
+    carry = ""
+    with path.open(encoding="latin-1", errors="ignore") as fh:
+        while chunk := fh.read(_UNIT_CHUNK):
+            parts = (carry + chunk).split(";")
+            carry = parts.pop()
+            yield from parts
+    if carry.strip():
+        yield carry
+
+
+def _length_unit_of(entity: str) -> tuple[str, bool] | None:
+    """``(unit, is a conversion unit)`` of an entity that defines a length unit, else None."""
+    if "LENGTH_UNIT" not in entity.upper():
+        return None
+    m = re.search(r"CONVERSION_BASED_UNIT\s*\(\s*'([^']*)'", entity, re.I)
+    if m:
+        name = m.group(1).strip().lower()
+        return _CONVERSION_NAME.get(name, name), True
+    m = re.search(r"SI_UNIT\s*\(\s*([^,)]*?)\s*,\s*\.METRE\.", entity, re.I)
+    if m:
+        return _UNIT_PREFIX.get(m.group(1).strip().upper(), "mm"), False
+    return None
 
 
 def detect_original_unit(path: str | Path) -> str:
-    """Original length unit by scanning the STEP text (OCCT converts to mm itself)."""
-    text = Path(path).read_text(encoding="latin-1", errors="ignore")
-    m = re.search(r"CONVERSION_BASED_UNIT\s*\(\s*'([A-Za-z ]+)'", text)
-    if m:
-        name = m.group(1).strip().lower()
-        return {"inch": "in", "foot": "ft"}.get(name, name)
-    for m in re.finditer(
-        r"LENGTH_UNIT\s*\(\s*\)\s*NAMED_UNIT\s*\(\s*\*\s*\)\s*SI_UNIT\s*\(([^)]*)\)", text
-    ):
-        prefix = m.group(1).split(",")[0].strip()
-        return _UNIT_PREFIX.get(prefix, "mm")
-    m = re.search(r"SI_UNIT\s*\(\s*(\.\w+\.|\$)\s*,\s*\.METRE\.", text)
-    if m:
-        return _UNIT_PREFIX.get(m.group(1), "mm")
-    return "mm"
+    """Original length unit from the length unit entity (OCCT converts to mm itself).
+
+    Only an entity that defines a LENGTH_UNIT counts, so a plane-angle unit such as DEGREE is never read as the
+    length unit. When the file's units context lists its units, the one it lists is used; otherwise a conversion
+    based length unit (inch, foot) wins over the SI one that defines it, and else the first SI length unit.
+    No match: "mm".
+    """
+    by_id: dict[int, tuple[str, bool]] = {}
+    context: set[int] | None = None
+    loose: list[tuple[str, bool]] = []
+    for entity in _entities(Path(path)):
+        head = re.match(r"\s*#(\d+)\s*=\s*(.*)", entity, re.S)
+        eid, body = (int(head.group(1)), head.group(2)) if head else (None, entity)
+        unit = _length_unit_of(body)
+        if unit is not None:
+            loose.append(unit)
+            if eid is not None:
+                by_id[eid] = unit
+        if context is None:
+            listing = re.search(r"GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^)]*)\)", body, re.I)
+            if listing:
+                context = {int(n) for n in re.findall(r"#(\d+)", listing.group(1))}
+        if context is not None:
+            listed = [by_id[n] for n in sorted(context) if n in by_id]
+            if listed:
+                return listed[0][0]
+    for name, is_conversion in loose:
+        if is_conversion:
+            return name
+    return loose[0][0] if loose else "mm"
 
 
 def _raw_label_name(label: TDF_Label) -> str | None:
@@ -297,6 +354,8 @@ def read_step(path: str | Path) -> StepModel:
     p = Path(path)
     if not p.is_file():
         raise StepReadError(f"file not found: {p}")
+    if p.stat().st_size == 0:
+        raise StepReadError("the file is empty")  # the command line puts the file name in front
     app = XCAFApp_Application.GetApplication_s()
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-CAF"))
     app.InitDocument(doc)
@@ -328,7 +387,9 @@ def read_step(path: str | Path) -> StepModel:
     if not model.instances:
         raise StepReadError(f"no shapes found in {p.name}")
     _drop_empty_prototypes(model, p.name)
-    model.dimensions = read_dimensions(doc.Main())
+    model.dimensions, unreadable = read_dimensions(doc.Main())
+    if unreadable:
+        model.warnings.append(f"{unreadable} dimension(s) in the file could not be read")
     return model
 
 

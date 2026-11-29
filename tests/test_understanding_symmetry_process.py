@@ -112,3 +112,58 @@ def test_every_new_knowledge_number_has_a_source() -> None:
     r = rules()
     for row in r["min_wall_mm"].values():
         assert row["source"].startswith("http")
+
+
+# ------------------------------------------------------------------------------ T021: no process guess for bought parts
+def _process_of(analyses, name: str) -> str:  # type: ignore[no-untyped-def]
+    report = analyses("mini_mobile_manipulator").report
+    part = next(p for p in report.parts if p.name == name)
+    assert part.understanding is not None
+    return part.understanding.process.ranked[0].label
+
+
+def test_a_bearing_is_bought_not_laser_cut(analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.understanding.describe import understanding_markdown
+
+    assert _process_of(analyses, "Bearing608") == "purchased"
+    report = analyses("mini_mobile_manipulator").report
+    bearing = next(p for p in report.parts if p.name == "Bearing608")
+    assert bearing.understanding is not None
+    assert [h.label for h in bearing.understanding.process.ranked] == [
+        "purchased"
+    ]  # no other guess is left
+    assert (
+        "laser"
+        not in understanding_markdown(report).split("Bearing608")[1].split("PRT0")[0].lower()
+    )
+
+
+def test_a_round_shaft_is_turned_not_laser_cut(analyses) -> None:  # type: ignore[no-untyped-def]
+    assert _process_of(analyses, "ShaftA") == "cnc_turned"
+    assert _process_of(analyses, "Axle") == "cnc_turned"
+
+
+def test_a_flat_arm_part_is_still_laser_or_waterjet(analyses) -> None:  # type: ignore[no-untyped-def]
+    assert (
+        _process_of(analyses, "ArmLink1") == "laser_or_waterjet"
+    )  # the guard: flat parts are unchanged
+    assert _process_of(analyses, "mini_mobile_manipulator_5") == "laser_or_waterjet"
+
+
+def test_the_process_sentences_read_as_sentences(analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.understanding.describe import process_line, understanding_sentences
+
+    report = analyses("mini_mobile_manipulator").report
+    lines = [ln for p in report.parts for ln in understanding_sentences(p)]
+    text = " ".join(lines)
+    assert "made by purchased" not in text and "made by fdm 3d printed" not in text
+    assert "Likely bought, not made" in text
+    assert "Likely made by FDM 3D printing" in text
+    assert process_line("purchased", "0.60") == "Likely bought, not made (0.60)."
+    assert process_line("cnc_milled", "0.5") == "Likely made by CNC milling (0.5)."
+
+
+def test_a_camel_case_name_is_split_into_words() -> None:
+    """The split wrote two control characters where it meant the two letters, so LaserCut lost its 'r'."""
+    hits = name_hits("LaserCutPlate", rules())
+    assert hits.get("laser_or_waterjet") == "laser"

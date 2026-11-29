@@ -166,3 +166,21 @@ def test_the_agent_skill_calls_the_doctor() -> None:
     script = Path(__file__).parent.parent / "skills" / "stepscribe" / "scripts" / "check_env.py"
     text = script.read_text(encoding="utf-8")
     assert "doctor" in text and "-m" in text
+
+
+def test_a_broken_robot_plug_in_shows_up_in_doctor(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import importlib.metadata as md
+
+    from stepscribe.robot_check import backends
+
+    class Broken:
+        name = "myplug"
+
+        def load(self):  # type: ignore[no-untyped-def]
+            raise ImportError("no such library")
+
+    monkeypatch.setattr(md, "entry_points", lambda group=None, **kw: [Broken()])
+    monkeypatch.setattr(backends, "_REGISTRY", dict(backends._REGISTRY))
+    monkeypatch.setattr(backends, "BROKEN_PLUGINS", [])
+    text = doctor.format_report(doctor.robot_checks())
+    assert "[warn] plug-in myplug could not be loaded (ImportError)" in text

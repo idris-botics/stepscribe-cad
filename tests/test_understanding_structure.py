@@ -77,3 +77,27 @@ def test_every_feature_traces_to_face_ids(analyses) -> None:  # type: ignore[no-
         ids = {f"F{i + 1:04d}" for i in range(ap.part.topology.faces)}
         for f in feats:
             assert f.face_ids and set(f.face_ids) <= ids and 0 < f.confidence <= 1
+
+
+def test_edges_that_cannot_be_classified_are_counted_and_said_once(  # type: ignore[no-untyped-def]
+    analyses, monkeypatch
+) -> None:
+    from stepscribe.understanding import aag as aag_mod
+    from stepscribe.understanding import part_understanding
+
+    ap = analyses("cube_10").parts[0]
+    assert build_aag(ap.geom).skipped_edges == 0  # a normal part leaves nothing out
+
+    def broken(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise RuntimeError("no surface")
+
+    monkeypatch.setattr(aag_mod, "_classify", broken)
+    graph = build_aag(ap.geom)
+    assert graph.skipped_edges > 0 and graph.edges == []
+    part = ap.part.model_copy(deep=True)
+    part_understanding(ap.geom, part)
+    part_understanding(ap.geom, part)  # asked twice: still one line
+    lines = [w for w in part.warnings if "could not be classified and were left out" in w]
+    assert lines == [
+        f"{graph.skipped_edges} face-adjacency edge(s) could not be classified and were left out"
+    ]

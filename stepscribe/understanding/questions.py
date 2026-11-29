@@ -16,7 +16,7 @@ from typing import Any
 
 from stepscribe import config
 from stepscribe.assembly.file_frames import FRAME_WARNING
-from stepscribe.models.schema import AnswerOption, Question, Report
+from stepscribe.models.schema import AnswerOption, Part, Question, Report
 from stepscribe.understanding.arm_check import is_robot
 from stepscribe.understanding.process import is_complex_guess, rules
 
@@ -46,6 +46,29 @@ PROCESS_OPTIONS = [
     ("laser_or_waterjet", "laser or waterjet cut"),
     ("injection_molded", "injection molded"),
 ]
+
+
+METAL_MATERIALS = ("alu", "steel", "brass")
+PLASTIC_MATERIALS = ("petg", "pla", "abs", "nylon", "pa12", "cf")
+PLASTIC_PROCESSES = ("fdm_3d_printed", "sla_or_sls_printed")
+METAL_PROCESSES = ("sheet_metal", "laser_or_waterjet", "cnc_turned", "cnc_milled")
+
+
+def material_process_clash(p: Part) -> bool:
+    """A material that was stated (by the file or the designer, not guessed from a name) and a process guess that
+    cannot go together: a metal that looks 3D printed, a plastic that looks cut from sheet or machined. A process the
+    designer declared is not questioned."""
+    u = p.understanding
+    if u is None or u.process.source == "user" or not u.process.ranked:
+        return False
+    if p.mass.material_source not in ("step_file", "user") or p.mass.material_assumed is None:
+        return False
+    label = u.process.ranked[0].label
+    if p.mass.material_assumed in METAL_MATERIALS:
+        return label in PLASTIC_PROCESSES
+    if p.mass.material_assumed in PLASTIC_MATERIALS:
+        return label in METAL_PROCESSES
+    return False
 
 
 def question_id(kind: str, refs: list[str]) -> str:
@@ -165,14 +188,26 @@ def generate_questions(
         and p.understanding.process.ranked[0].confidence
         < float(rules()["guideline_min_confidence"])
     ]
+    clash = [p for p in fab if material_process_clash(p)]
+    if clash and not {p.id for p in clash} <= {p.id for p in weak}:
+        weak = [*weak, *[p for p in clash if p.id not in {w.id for w in weak}]]
     if weak:
         procs = Counter(p.understanding.process.ranked[0].label for p in weak if p.understanding)
         guess = procs.most_common(1)[0][0]
         conf = min(p.understanding.process.ranked[0].confidence for p in weak if p.understanding)
+        if clash:  # one question, not two: the material and the shape disagree
+            sample = clash[0]
+            asked = (
+                f"The file or the designer says {sample.mass.material_assumed} for {len(clash)} of {len(fab)} "
+                f"fabricated parts, but their shape looks {role_label(sample.understanding.process.ranked[0].label)}. "  # type: ignore[union-attr]
+                "How are they made?"
+            )
+        else:
+            asked = f"How are the fabricated parts made? {len(weak)} of {len(fab)} look {role_label(guess)} but I am not sure."
         add(
             _q(
                 "process",
-                f"How are the fabricated parts made? {len(weak)} of {len(fab)} look {role_label(guess)} but I am not sure.",
+                asked,
                 "The process sets the minimum wall thickness, hole edge distances and corner advice.",
                 "single_choice",
                 refs=[p.id for p in weak][:20],

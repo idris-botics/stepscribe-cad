@@ -15,7 +15,7 @@ from OCP.GProp import GProp_GProps
 from OCP.TopoDS import TopoDS_Shape
 
 from stepscribe import config
-from stepscribe.config import MATERIAL_KEYWORDS, material_keyword
+from stepscribe.config import MATERIAL_KEYWORDS, material_from_part_name, material_keyword
 from stepscribe.geometry.occ_utils import bbox_of, to_np
 from stepscribe.models.schema import BBox, MassProperties, OrientedBBox, Vec3
 
@@ -66,14 +66,26 @@ def guess_density(name: str) -> tuple[float, str] | None:
     return (MATERIAL_KEYWORDS[key], key) if key else None
 
 
+def guess_density_from_part_name(name: str) -> tuple[float, str] | None:
+    """Density (g/cm3) guess from a part name: one material word, and not a hardware part."""
+    key = material_from_part_name(name)
+    return (MATERIAL_KEYWORDS[key], key) if key else None
+
+
 def mass_properties(
     shape: TopoDS_Shape,
     name: str = "",
     density: float | None = None,
     material: str | None = None,
     source: Literal["user", "step_file"] = "user",
+    *,
+    allow_name_guess: bool = True,
 ) -> MassProperties:
-    """Volume, area, centroid; mass/inertia only if a density is known."""
+    """Volume, area, centroid; mass/inertia only if a density is known.
+
+    With no density, the part name is read for a material word, unless *allow_name_guess* is False (the
+    designer named a material, so a guess from the name must not stand in for it).
+    """
     vol = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, vol)
     area = GProp_GProps()
@@ -82,8 +94,8 @@ def mass_properties(
     origin: Literal["user", "step_file", "name_guess", "none"] = (
         source if density is not None else "none"
     )
-    if density is None:
-        guess = guess_density(name)
+    if density is None and allow_name_guess:
+        guess = guess_density_from_part_name(name)
         if guess:
             density, material, origin = guess[0], guess[1], "name_guess"
     volume = float(vol.Mass())

@@ -90,3 +90,78 @@ def test_a_missing_or_unreadable_file_exits_2(step_files, tmp_path: Path) -> Non
     junk.write_text("this is not a STEP file", encoding="utf-8")
     res = _diff(junk, step_files["diff_v1"])
     assert res.exit_code == 2 and "junk.step" in res.output
+
+
+# ------------------------------------------------------------------------------ audit: a part that grew
+def _two_versions(tmp_path: Path, first, second) -> list[str]:  # type: ignore[no-untyped-def]
+    from build123d import export_step
+
+    from stepscribe.analysis import AnalyzeOptions
+    from stepscribe.api import analyze_full
+    from stepscribe.compare.describe import describe_changes
+
+    (tmp_path / "v1").mkdir()
+    (tmp_path / "v2").mkdir()
+    a, b = tmp_path / "v1" / "plate.step", tmp_path / "v2" / "plate.step"
+    export_step(first, str(a))
+    export_step(second, str(b))
+    opts = AnalyzeOptions(no_timestamp=True, understanding=False)
+    return describe_changes(analyze_full(a, opts).report, analyze_full(b, opts).report)
+
+
+def test_a_hole_that_stayed_put_is_not_moved_when_the_part_grows(tmp_path: Path) -> None:
+    lines = _two_versions(
+        tmp_path,
+        Box(60, 40, 5) - Pos(-20, 0, 0) * Cylinder(2, 6),
+        Box(80, 40, 5) - Pos(-20, 0, 0) * Cylinder(2, 6),
+    )
+    assert any("size" in ln for ln in lines)
+    assert not any("moved" in ln for ln in lines), lines
+
+
+def test_a_part_moved_as_a_whole_shows_no_moved_hole(tmp_path: Path) -> None:
+    plate = Box(60, 40, 5) - Pos(-20, 0, 0) * Cylinder(2, 6)
+    lines = _two_versions(tmp_path, plate, Pos(100, 0, 0) * plate)
+    assert not any("moved" in ln for ln in lines), lines
+
+
+def test_a_hole_that_moved_in_a_part_that_grew_is_still_seen(tmp_path: Path) -> None:
+    lines = _two_versions(
+        tmp_path,
+        Box(60, 40, 5) - Pos(-20, 0, 0) * Cylinder(2, 6),
+        Box(80, 40, 5) - Pos(10, 0, 0) * Cylinder(2, 6),
+    )
+    assert any("hole dia 4.0 moved 30.0 mm" in ln for ln in lines), lines
+
+
+# ------------------------------------------------------------------------------ audit: diff reuses an earlier analysis
+def test_diff_uses_a_cached_report_instead_of_analysing(  # type: ignore[no-untyped-def]
+    step_files, analyses, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import stepscribe.api as api
+    from stepscribe import cache
+
+    def refuse(*_a, **_k):  # type: ignore[no-untyped-def]
+        raise AssertionError("diff analysed a file that has a cached report")
+
+    reports = {
+        str(step_files["diff_v1"]): analyses("diff_v1").report,
+        str(step_files["diff_v2"]): analyses("diff_v2").report,
+    }
+    monkeypatch.setattr(
+        cache, "load_report", lambda path, _opts, context=None: reports.get(str(path))
+    )
+    monkeypatch.setattr(api, "analyze_full", refuse)
+    res = _diff(step_files["diff_v1"], step_files["diff_v2"])
+    assert res.exit_code == 0, res.output
+    assert "hole dia 4.0 moved 30.0 mm" in " ".join(res.output.split())
+
+
+def test_diff_analyses_a_file_that_has_no_cached_report(
+    step_files, monkeypatch: pytest.MonkeyPatch
+) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe import cache
+
+    monkeypatch.setattr(cache, "load_report", lambda *_a, **_k: None)
+    res = _diff(step_files["diff_v1"], step_files["diff_v3"])
+    assert res.exit_code == 0 and "Motor" in res.output

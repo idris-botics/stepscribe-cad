@@ -31,6 +31,7 @@ from stepscribe.geometry.properties import guess_density, mass_properties
 from stepscribe.geometry.surfaces import cylinder_params
 from stepscribe.io.step_meta import RawDimension, RawMaterial, StepMeta
 from stepscribe.models.schema import Part, PmiDimension, StepData, StepMaterial
+from stepscribe.semantics.names import hint_name
 from stepscribe.text_safety import clean_name
 
 # A density number in a STEP file has no unit we trust. Two ranges do not overlap, so the number
@@ -73,10 +74,14 @@ def step_material(raw: RawMaterial | None) -> StepMaterial | None:
 
 
 def designer_gave_material(geom_name: str, opts: AnalyzeOptions) -> bool:
+    from stepscribe.analysis import base_name
+
+    given = opts.extra.get("part_materials", {})
     return bool(
         opts.density is not None
         or opts.material
-        or opts.extra.get("part_materials", {}).get(geom_name)
+        or given.get(geom_name)
+        or given.get(base_name(geom_name))
     )
 
 
@@ -94,7 +99,10 @@ def use_material(part: Part, geom: PartGeom, mat: StepMaterial, opts: AnalyzeOpt
     if given is not None and given.used:
         return  # a mass the designer gave outranks the file's material
     part.mass = rebuild_mass(
-        part.mass, mass_properties(geom.shape, geom.name, density, mat.name, "step_file")
+        part.mass,
+        mass_properties(
+            geom.shape, hint_name(geom.name, part.source_file), density, mat.name, "step_file"
+        ),
     )
     mat.density_used = True
     if mat.density_g_cm3 is None and not dr.has_grade(mat.name):  # only the keyword table's value

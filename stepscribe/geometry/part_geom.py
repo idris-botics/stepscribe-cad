@@ -56,7 +56,7 @@ class PartGeom:
     @cached_property
     def trimesh(self) -> TriMesh | None:
         """Triangulation for ray casting; None if the part is empty or too large to cast against."""
-        from stepscribe.render.tessellate import tessellate
+        from stepscribe.geometry.tessellate import tessellate
 
         mesh = tessellate(self, with_edges=False)
         if len(mesh.triangles) == 0 or len(mesh.triangles) > MAX_TRIANGLES:

@@ -578,7 +578,7 @@ def build_hole(part: PartGeom, g: AxisGroup, stack: list[Segment]) -> Hole | Non
         bottom = _bottom_type(part, g, segs, t_end, main_d / 2)
         depth = max((s.end_depth_mm for s in cylinders), default=segs[-1].end_depth_mm)
     bore_idx = sorted({i for s in stack for i in s.face_idx})
-    matches = match_standards(main_d, cb_d)
+    matches = match_standards(main_d, cb_d, is_through=bool(through))
     warnings: list[str] = []
     partial = [s for s in stack if s.span_deg < config.FULL_BORE_MIN_SPAN_DEG]
     threaded = is_likely_threaded(matches, main_d)

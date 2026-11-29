@@ -69,6 +69,10 @@ def _point_triangles_distance(p: Vec, a: np.ndarray, b: np.ndarray, c: np.ndarra
     return np.asarray(np.linalg.norm(q - p, axis=1))
 
 
+EARLY_POINTS = 16  # checked one by one before the batches
+BATCH_POINTS = 64  # points per numpy call
+
+
 class SurfaceGrid:
     """Grid over triangles; ``distance_within`` returns the distance to the surface if < tol."""
 
@@ -103,11 +107,35 @@ class SurfaceGrid:
         return d if d < self.tol else None
 
     def all_within(self, pts: np.ndarray) -> tuple[bool, float]:
-        """(every point within tol, largest distance found); stops at the first miss."""
+        """(every point within tol, largest distance found); a miss gives ``(False, inf)``.
+
+        The first ``EARLY_POINTS`` points go one by one (the points are shuffled, so a candidate that fails
+        usually fails there, cheaply). The rest are checked in batches: every (point, triangle) pair of a batch
+        goes through one numpy call. The arithmetic is row by row, so each distance is the same float as the
+        one-by-one version gives; the largest of them and the smallest per point do not depend on the order.
+        """
         worst = 0.0
-        for p in pts:
+        for p in pts[:EARLY_POINTS]:
             d = self.distance_within(p)
             if d is None:
                 return False, float("inf")
             worst = max(worst, d)
+        rest = pts[EARLY_POINTS:]
+        for start in range(0, len(rest), BATCH_POINTS):
+            chunk = rest[start : start + BATCH_POINTS]
+            keys = np.floor((chunk - self.lo) / self.cell).astype(int)
+            cands: list[np.ndarray] = []
+            for key in map(tuple, keys):
+                cand = self._arr.get(key)
+                if cand is None:
+                    return False, float("inf")
+                cands.append(cand)
+            counts = np.array([len(c) for c in cands])
+            tris = self.tri[np.concatenate(cands)]
+            owner = np.repeat(np.arange(len(chunk)), counts)
+            dist = _point_triangles_distance(chunk[owner], tris[:, 0], tris[:, 1], tris[:, 2])
+            nearest = np.minimum.reduceat(dist, np.cumsum(counts) - counts)
+            if bool((nearest >= self.tol).any()):
+                return False, float("inf")
+            worst = max(worst, float(nearest.max()))
         return True, worst
