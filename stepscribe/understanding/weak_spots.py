@@ -220,6 +220,51 @@ def edge_distance(part: Part, label: str, geom=None) -> list[WeakSpot]:  # type:
     return out
 
 
+def hole_web(part: Part, label: str) -> list[WeakSpot]:
+    """A thin wall between two bores of one part: below the edge-distance factor times the smaller diameter."""
+    from stepscribe.features.holes import hole_pair_webs
+
+    cfg = rules()["edge_distance"]
+    if part.likely_purchased_hardware or len(part.holes) < 2:
+        return []
+    proc, why = top_process(part)
+    factor = float(cfg["fdm_factor"] if proc in PLASTIC else cfg["metal_factor"])
+    thin: list[tuple[float, float, Hole, Hole, bool]] = []
+    for a, b, web, runs_in in hole_pair_webs(part.holes):
+        if max(a.diameter_mm, b.diameter_mm) > float(cfg["max_hole_diameter_mm"]):
+            continue
+        need = factor * min(a.diameter_mm, b.diameter_mm)
+        if web < need:
+            thin.append((web / need, web, a, b, runs_in))
+    thin.sort(key=lambda t: (t[0], t[2].id, t[3].id))
+    out = []
+    for ratio, web, a, b, runs_in in thin[:5]:  # the five thinnest per part
+        need = factor * min(a.diameter_mm, b.diameter_mm)
+        if runs_in:
+            msg = f"Holes {a.id} and {b.id} on {label} intersect: the bores run into each other"
+            fix = "move the holes apart"
+        else:
+            msg = (
+                f"Holes {a.id} and {b.id} on {label} are {fmt(web, 2)} mm apart (wall between the bores); "
+                f"{_guideline_name(proc)} is {fmt(factor, 1)} x the smaller diameter = {fmt(need, 1)} mm"
+            )
+            fix = f"leave at least {fmt(need, 1)} mm between the bores (move a hole {fmt(need - web, 1)} mm)"
+        out.append(
+            _spot(
+                _sev(ratio),
+                "edge_distance",
+                [part.id, a.id, b.id],
+                msg + process_tag(part),
+                fix,
+                web,
+                need,
+                "mm",
+                _edge_assumption(proc, why),
+            )
+        )
+    return out
+
+
 def cutout_web(part: Part, label: str) -> list[WeakSpot]:
     """Thin bridges between a cut-out and the outline or another opening."""
     cfg = rules()["cutout_web"]
@@ -334,7 +379,10 @@ def sharp_corners(part: Part, geom, label: str, load_bearing: bool) -> list[Weak
     ]
 
 
-def floating_parts(model: KinematicModel, ctx: KinContext) -> list[WeakSpot]:
+def floating_parts(model: KinematicModel, ctx: KinContext, asm=None) -> list[WeakSpot]:  # type: ignore[no-untyped-def]
+    """A group of parts with no fastener, pivot or joint evidence. It is "high" when nothing touches the group and
+    "info" when it touches another part (an overlap, a face, an edge): a weld, a bracket or a joint that is simply
+    not modelled looks the same, and a high alarm on every frame is noise."""
     out = []
     # "ground link" only where the file or the designer names it; otherwise it is the tool's own pick
     # (the lowest or widest group), which a reader of a plain assembly would not recognise
@@ -349,12 +397,33 @@ def floating_parts(model: KinematicModel, ctx: KinContext) -> list[WeakSpot]:
         if link.id not in model.floating_groups:
             continue
         names = ", ".join(f"{i} ({ctx.by_id[i].name})" for i in link.instance_ids[:4])
+        mine = set(link.instance_ids)
+        touching = sorted(
+            {
+                other
+                for c in (asm.contacts if asm is not None else [])
+                if c.kind != "near_miss"
+                for here, other in ((c.instance_a, c.instance_b), (c.instance_b, c.instance_a))
+                if here in mine and other not in mine
+            }
+        )
+        if touching:
+            out.append(
+                _spot(
+                    "info",
+                    "floating_part",
+                    list(link.instance_ids),
+                    f"{link.id} ({names}) touches {', '.join(touching[:4])} but has no fastener, pivot or joint evidence linking it to {anchor}: a weld, a bracket or a joint may simply not be modelled",
+                    "if this part is meant to be fixed, check that its fixing is modelled; otherwise nothing is needed",
+                )
+            )
+            continue
         out.append(
             _spot(
                 "high",
                 "floating_part",
                 list(link.instance_ids),
-                f"{link.id} ({names}) has no fastener, pivot or joint evidence linking it to {anchor} (it may still touch other parts): fasteners or mates may be missing in the CAD",
+                f"{link.id} ({names}) has no fastener, pivot or joint evidence linking it to {anchor} and touches no other part: fasteners or mates may be missing in the CAD",
                 "check that this part is bolted or mated, or that its pivot is modelled",
             )
         )
@@ -722,12 +791,13 @@ def find_weak_spots(
         part = ap.part
         label = f"{part.id} ({part.name})"
         spots += edge_distance(part, label, ap.geom)
+        spots += hole_web(part, label)
         spots += cutout_web(part, label)
         spots += thin_wall(part, label)
         carrying = asm is None or part.id in on_path_parts
         spots += sharp_corners(part, ap.geom, label, carrying)
     if asm is not None and model is not None and ctx is not None and load is not None:
-        spots += floating_parts(model, ctx)
+        spots += floating_parts(model, ctx, asm)
         spots += interferences(asm)
         spots += single_fasteners(load, ctx)
         spots += cantilevers(load, ctx, asm)

@@ -173,11 +173,20 @@ def level1(part: Part, connections: list[str] | None = None, max_words: int = 12
             + "; ".join(feats[:4])
             + (f"; +{len(feats) - 4} more." if len(feats) > 4 else ".")
         )
-    for tag in part.semantic_tags[:2]:
-        sentences.append(inference(tag.label, tag.confidence) + ".")
-    from stepscribe.understanding.describe import understanding_sentences
+    from stepscribe.understanding.describe import (
+        leading_role,
+        role_names_tag,
+        understanding_sentences,
+    )
 
-    sentences += understanding_sentences(part)
+    role = leading_role(part)
+    said_role = False
+    for tag in part.semantic_tags[:2]:
+        conf = tag.confidence
+        if role is not None and not said_role and role_names_tag(role, tag.label):
+            conf, said_role = max(conf, role.confidence), True  # one line for one thing
+        sentences.append(inference(tag.label, conf) + ".")
+    sentences += understanding_sentences(part, skip_role=said_role)
     if connections:
         sentences.append("Connects to: " + join_and(connections[:3]) + ".")
     text = " ".join(sentences)

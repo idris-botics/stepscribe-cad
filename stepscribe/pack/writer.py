@@ -139,6 +139,9 @@ def _assembly_core_text(report: Report) -> str:
         return ""
     lines = ["## Relations", *([f"- {r}" for r in a["relations"]] or ["- none found"])]
     lines += ["", "## Mating features", *([f"- {m}" for m in a["mates"]] or ["- none found"])]
+    if a["joins"]:
+        lines += ["", "## How the parts go together", *[f"- {j}" for j in a["joins"]]]
+        lines += ["", "## Assembly order", *[f"- {o}" for o in a["order"]]]
     lines += ["", "## Fastener shopping list", *([f"- {s}" for s in a["shopping"]] or ["- none"])]
     if a["placements"]:
         lines += [
@@ -395,6 +398,9 @@ def write_pack_build(
     text, detailed, short = compose_budgeted(sections, budget_tokens, header)
     put("context_pack.md", text)
     write_report(report, folder / "data" / "report.json", config.FLOAT_PRECISION)
+    from stepscribe.pack.bom_csv import write_bom_csv
+
+    write_bom_csv(report, folder / "data" / "bom.csv")  # an assembly only
     # the robot files come last: if one of them fails, the text pack above is already complete
     from stepscribe.pack.robot import robot_json
 

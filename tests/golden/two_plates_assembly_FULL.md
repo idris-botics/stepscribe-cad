@@ -66,6 +66,7 @@ Likely: a static structure with no moving joints (confidence 0.60; evidence L0).
 ### Key facts
 - Overall size: 60.0 (width) × 60.0 (depth) × 10.0 (height) mm (up +Z, front -Y)
 - Total mass: unknown (no material given; pass --material or --density)
+- Centre of volume: (0.0, 0.0, 2.5) mm (every part counted at the same density, because the mass is not known; this is not the centre of mass)
 - Fastener: 4 × M3 nut
 - Fastener: 4 × M3 × 14 SHCS
 

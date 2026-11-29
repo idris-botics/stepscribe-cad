@@ -306,7 +306,7 @@ def pack(
         str | None,
         typer.Option(
             "--include",
-            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, details, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
+            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, details, inside, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
         ),
     ] = None,
     image_max_side: Annotated[
@@ -499,7 +499,7 @@ def export(
         str | None,
         typer.Option(
             "--include",
-            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, details, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
+            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, details, inside, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
         ),
     ] = None,
     image_max_side: Annotated[
@@ -891,7 +891,9 @@ def version() -> None:
 @app.command()
 def render(
     path: Annotated[Path, typer.Argument(exists=True)],
-    view: Annotated[str, typer.Option(help="iso|front|top|right|exploded")] = "iso",
+    view: Annotated[
+        str, typer.Option(help="iso|front|top|right|bottom|back|left|under|inside|exploded")
+    ] = "iso",
     part: Annotated[str | None, typer.Option(help="Part ID, e.g. PRT001")] = None,
     highlight: Annotated[str | None, typer.Option(help="Comma-separated IDs to highlight")] = None,
     out: Annotated[Path, typer.Option("--out", "-o")] = Path("render.png"),

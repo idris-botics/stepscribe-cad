@@ -127,12 +127,15 @@ RENDER_TESTS = {
     "test_the_image_set_decides_which_images_the_page_lists[basic-False]",
     "test_the_image_set_decides_which_images_the_page_lists[standard-True]",
     "test_interview_over_http",
+    # the detail, inside, section-sheet and include-group tests that draw a picture (the other tests of those files are text)
     "test_detail_view_scale_is_fixed_by_the_feature",
     "test_detail_view_marks_scale_and_dimensions",
     "test_detail_views_are_capped_and_listed",
     "test_detail_view_is_deterministic",
     "test_only_the_chosen_groups_are_written",
     "test_dimensions_gives_the_drawing_and_the_text",
+    "test_an_opened_picture_of_two_stacked_plates",
+    "test_the_below_sheet_is_made_for_a_part",
     "test_the_cut_sheet_is_drawn_and_captioned",
 }
 

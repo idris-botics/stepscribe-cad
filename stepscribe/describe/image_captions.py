@@ -27,16 +27,18 @@ KINDS = {
     "walls": "wall thickness heat map",
     "cuts": "cross-section sheet",
     "details": "detail sheet",
+    "below": "bottom, back and left views",
+    "opened": "opened assembly",
     "contacts": "contact map",
     "links": "link colour map",
     "kinematic": "kinematic diagram",
     "ranges": "joint range image",
 }
 _NAME = re.compile(
-    r"^images/parts/(PRT\d+)_(holes|views|weak|features|section|walls|cuts|details)\.png$"
+    r"^images/parts/(PRT\d+)_(holes|views|weak|features|section|walls|cuts|details|below)\.png$"
 )
 _ASSEMBLY = re.compile(
-    r"^images/(contact_map|link_map|kinematic_diagram|kinematic_axes|kinematic_ranges)\.png$"
+    r"^images/(contact_map|link_map|kinematic_diagram|kinematic_axes|kinematic_ranges|assembly_opened)\.png$"
 )
 
 
@@ -348,6 +350,31 @@ def _kinematic_caption(report: Report, skeleton: bool) -> Caption:
     )
 
 
+def _below_caption(part: Part) -> Caption:
+    return Caption(
+        "bottom, back and left views",
+        f"Part {part.id}: the three sides the front, right and top views leave out, as orthographic views with "
+        "the overall sizes drawn. With the views sheet, all six sides of the part are shown. The underside of a "
+        "cover, and the back of a part, are here.",
+        [part.id],
+        f"{part_file_hint(part.id)}, Dimensions",
+    )
+
+
+def _opened_caption(report: Report) -> Caption:
+    from stepscribe.render.inside_view import MIN_COVER_FRACTION
+
+    return Caption(
+        "opened assembly",
+        "The part that covers the others (the highest one whose footprint spans at least "
+        f"{round(100 * MIN_COVER_FRACTION)}% of the assembly's) is lifted off. Left: what is under it, seen "
+        "from high above and in front, so the inside of a housing shows. Right: the lifted part alone, seen "
+        "from below, so its underside shows. The titles name the lifted part.",
+        [p.id for p in report.parts],
+        "02_assembly.md",
+    )
+
+
 def caption_for(rel: str, report: Report) -> Caption | None:
     """The caption of an extra image, or None when *rel* is not one of them."""
     am = _ASSEMBLY.match(rel)
@@ -358,6 +385,8 @@ def caption_for(rel: str, report: Report) -> Caption | None:
             return _links_caption(report)
         if am.group(1) == "kinematic_ranges":
             return _ranges_caption(report)
+        if am.group(1) == "assembly_opened":
+            return _opened_caption(report)
         return _kinematic_caption(report, am.group(1) == "kinematic_diagram")
     m = _NAME.match(rel)
     if not m:
@@ -379,6 +408,8 @@ def caption_for(rel: str, report: Report) -> Caption | None:
         return _cuts_caption(part)
     if m.group(2) == "details":
         return _details_caption(part)
+    if m.group(2) == "below":
+        return _below_caption(part)
     return _walls_caption(part)
 
 

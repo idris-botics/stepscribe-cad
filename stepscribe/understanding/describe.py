@@ -5,6 +5,7 @@ pack, and the sentences added to part paragraphs."""
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from stepscribe.assembly.file_frames import frame_hedge
@@ -101,14 +102,32 @@ def _role_label(role) -> str:  # type: ignore[no-untyped-def]
     return _role_text(role.label) + (" (from the name)" if from_name_only(role) else "")
 
 
-def understanding_sentences(part: Part) -> list[str]:
-    """Role, process, structure, symmetry and mirror-pair sentences for a part paragraph."""
+def leading_role(part: Part):  # type: ignore[no-untyped-def]
+    """The role a part paragraph states (the first, when known and at least 0.3 sure), else None."""
+    u = part.understanding
+    if u is not None and u.roles and u.roles[0].label != "unknown" and u.roles[0].confidence >= 0.3:
+        return u.roles[0]
+    return None
+
+
+def role_names_tag(role, tag_label: str) -> bool:  # type: ignore[no-untyped-def]
+    """True when the role says the same thing as a recognised-part tag: every word of the role label
+    is a word of the tag label ("motor" in "NEMA 17 stepper motor")."""
+    words = set(re.findall(r"[a-z0-9]+", tag_label.lower()))
+    mine = re.findall(r"[a-z0-9]+", _role_text(role.label).lower())
+    return bool(mine) and all(w in words for w in mine)
+
+
+def understanding_sentences(part: Part, skip_role: bool = False) -> list[str]:
+    """Role, process, structure, symmetry and mirror-pair sentences for a part paragraph.
+
+    *skip_role*: the role was already said by a tag of the part (see ``part_describer.level1``)."""
     u = part.understanding
     if u is None:
         return []
     out: list[str] = []
-    if u.roles and u.roles[0].label != "unknown" and u.roles[0].confidence >= 0.3:
-        r = u.roles[0]
+    r = leading_role(part)
+    if r is not None and not skip_role:
         out.append(f"Likely: {_role_label(r)} ({r.confidence:.2f}).")
     if is_complex_guess(u.process):
         out.append(
@@ -194,7 +213,8 @@ def understanding_core(report: Report) -> str:
         "## Design understanding (rule-based hypotheses; each has evidence in 05_understanding.md)",
         "",
     ]
-    lines += ["### Summary", u.summary, "", "### Kinematics", u.kinematics.description]
+    # no "Summary" here: the overview of the same pack already prints it (T032)
+    lines += ["### Kinematics", u.kinematics.description]
     for j in u.kinematics.joints:
         lines.append(f"- {j.description} (confidence {j.confidence:.2f})")
     for m in u.kinematics.mechanisms:

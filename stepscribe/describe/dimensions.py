@@ -59,6 +59,29 @@ def _overall(part: Part) -> list[str]:
             if part.min_wall_thickness_mm is not None
             else []
         ),
+        *_inside(part),
+    ]
+
+
+def _inside(part: Part) -> list[str]:
+    """The inside of a housing-like part: its open side, inner size, free volume, floor and walls."""
+    ins = part.inside
+    if ins is None:
+        return []
+    bits = [
+        f"{dash(ins.inner_length_mm)} × {dash(ins.inner_width_mm)} mm across, "
+        f"{dash(ins.inner_depth_mm)} mm deep",
+        f"free volume {fmt(ins.free_volume_mm3 / 1000.0, 1)} cm³ "
+        f"({fmt(100.0 * ins.cavity_fill, 0)} % of that box)",
+    ]
+    if ins.floor_thickness_mm is not None:
+        bits.append(f"floor {dash(ins.floor_thickness_mm)} mm")
+    if ins.side_wall_mm is not None:
+        bits.append(f"walls about {dash(ins.side_wall_mm)} mm")
+    return [
+        f"- Inside (open toward {ins.opens_toward}, an estimate from rays): {', '.join(bits)}. "
+        f"Faces: {ins.faces_outside} outside, {ins.faces_inside} inside, "
+        f"{ins.faces_back} on the back (below the floor)."
     ]
 
 
