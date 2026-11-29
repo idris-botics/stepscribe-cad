@@ -50,4 +50,3 @@ The pack's "Assembly order" lists the bases, then the covers that go onto them, 
 that is not in a join: the fit, the reach and the gaps come from the measurement, and what holds a cover is the fastener joints
 between the two parts when there are some, otherwise the line says that a snap or friction is a guess. The order of two covers on
 different bases is the order of their instance IDs, not a statement about which goes first in a workshop.
-
