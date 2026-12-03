@@ -15,6 +15,7 @@ from PIL import Image
 from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 
 from stepscribe.geometry.occ_utils import Vec
+from stepscribe.procutil import spawn_kwargs
 from stepscribe.render.scene import CameraSpec, SceneItem
 
 DEFAULT_SIZE = (1600, 1200)
@@ -152,6 +153,7 @@ def rendering_available() -> bool:
             [sys.executable, "-c", "from stepscribe.render.raster import _smoke; _smoke()"],
             capture_output=True,
             timeout=120,
+            **spawn_kwargs(),
         )
     except (OSError, subprocess.SubprocessError):
         return False

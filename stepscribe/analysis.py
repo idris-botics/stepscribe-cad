@@ -353,7 +353,9 @@ def parse_vm_stat(text: str) -> int | None:
 def _run_vm_stat(cmd: list[str], **kwargs: Any) -> Any:
     import subprocess
 
-    return subprocess.run(cmd, capture_output=True, check=False, **kwargs)  # noqa: S603
+    from stepscribe.procutil import spawn_kwargs
+
+    return subprocess.run(cmd, capture_output=True, check=False, **spawn_kwargs(), **kwargs)  # noqa: S603
 
 
 def macos_available_bytes(run: Any = None) -> int | None:
