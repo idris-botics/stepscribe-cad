@@ -11,7 +11,16 @@ Nothing is tagged, bumped or uploaded to PyPI until every line below is true.
 3. `python scripts/check_release.py` and `python scripts/check_skips.py junit.xml` pass; no test was skipped
    or weakened to get there.
 4. The CHANGELOG lists every deliberate change and the schema file is regenerated.
-5. Only then: version bump, tag, build, PyPI upload, each as its own approved step.
+5. The built files are right: `python -m build`, then `python scripts/check_release.py --dist dist` (the wheel holds the
+   license and `stepscribe/schema/report.schema.json`; the sdist holds only the allowed top-level entries; the skill zip
+   holds `SKILL.md` and the license).
+6. The version is the same in every site: `stepscribe/__init__.py`, `plugins/stepscribe/.claude-plugin/plugin.json` and
+   `.claude-plugin/marketplace.json` (`check_release.py` compares them), and the CHANGELOG heading is renamed from
+   "Unreleased".
+7. A release candidate goes first (`2.2.0rc1`): bump, tag and let it publish, install it from PyPI into a clean
+   environment (`pip install --pre stepscribe-cad==2.2.0rc1`), run `stepscribe doctor` and one export, and only then
+   prepare the final version. Read the open points in `docs/release_2.2.0_draft.md` first: a candidate tag publishes.
+8. Only then: version bump, tag, build, PyPI upload, each as its own approved step.
 
 ## Docs pages to refresh in the final release PR
 

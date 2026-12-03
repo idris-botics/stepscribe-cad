@@ -1,0 +1,66 @@
+# 2.2.0: draft release text (not released)
+
+A draft for the final release pull request. Nothing is bumped, tagged or published. `CHANGELOG.md` keeps its
+"Unreleased" heading and holds every change in full; this page is the short form and the note for people who compare
+their output with 2.1.0.
+
+## Draft changelog summary
+**2.2.0** reads more of a design and says more plainly what it does not know.
+- **More of the model:** the back, underside and inside of a design are drawn; the inside of a housing is measured; how a
+  cover goes onto a base is reported, with an assembly order; a mating table lists which features meet; cut-outs say what
+  they are and which way they face; every part file lists its dimensions.
+- **Your own input:** typed answers are accepted for every question; you can state that parts are joined, what a feature
+  is for, and name components that are not in the file; output can be chosen by group.
+- **Comparing and checking:** `stepscribe diff OLD NEW`, `stepscribe verify`, and a "Checks run on this result" block in
+  the pack's read-me.
+- **Data:** report schema 0.8.0 (additive), a stable `uid` on parts and instances, `data/bom.csv` for assemblies.
+- **Fixes:** closed loops give a one-tree URDF; overlapping solids are reported as overlapping; blind holes are never
+  clearance holes; an interrupted export keeps the previous one; the MCP stream no longer carries OpenCASCADE's messages;
+  a hang on macOS after drawing images is fixed.
+
+## What changed in your output (coming from 2.1.0)
+Measured by exporting the 76 generated test models and one real assembly with 2.1.0 and with the 2.2 branch.
+
+### Added, nothing removed or renamed
+| What | Where |
+|---|---|
+| Report schema 0.7.0 became 0.8.0 | `report.json`; see [schema_0_8_0.md](schema_0_8_0.md). A 0.7.0 report still loads |
+| `uid` on every part and instance (`P-3f9a1c2b`, `P-3f9a1c2b#2`), beside `PRT` and `INS` | see [uid.md](uid.md), which says when a `uid` can change |
+| `web_to_next_hole_mm` on holes; contact kind `overlap`; `role`, `facing`, `opens_toward` on cut-outs; `inside` on housings; `assembly.mates`, `assembly.joins` | `report.json` |
+| `data/bom.csv` | exports and packs of assemblies |
+| "Checks run on this result" | end of `00_READ_ME_FIRST.md`. These are internal consistency checks: a pass means no contradiction was found, not that a value is right |
+| Sections: Dimensions, Mating features, Inside, Assembly order, centre of volume (when the mass is not known) | pack Markdown |
+| Commands `diff`, `verify`; options `--include`, `--no-cache` | command line |
+
+### Wording that changed
+- Symmetry says what was tested: "at least 5 mirror plane(s)", "axisymmetric about Z", "at least 12-fold".
+- The pack's read-me no longer says "deterministic" without a condition: the same file gives the same output on the same
+  platform and dependency versions; the last digits of some numbers, and a symmetry statement for a part close to the
+  search tolerance, can differ on another platform ([determinism.md](determinism.md)).
+- Cut-out descriptions say the kind and direction ("Edge groove: ..., faces +Y, opens toward -Z").
+- With more than three "rests on, no fasteners" questions, a run asks three, each naming the other parts on its support;
+  an answer in your own words covers them.
+
+### Answers that are different because the old ones were wrong or guessed
+| What | Before | Now |
+|---|---|---|
+| Names made from the file name (`bracket_body1`) | read as hints (a "bearing", "steel") | not read. A file you name after its material no longer gives a material: state it with `--material` or in `design_context.yaml` |
+| A centre bore of a round part, and a hole in a round boss | "near the edge" weak spot | none |
+| A bought part (nut, screw, bearing) | also guessed as laser cut or printed | "bought, not made" |
+| A blind hole with a screw clearance diameter | matched as a clearance hole | not; the fastener joint is less sure |
+| A group of parts with no modelled joint that touches another part | "high" weak spot | "info" |
+| A part too small to matter (under 1 % of the volume) | asked for its role | not asked |
+| A thin wall between two holes; a bore open to the edge | not said | a weak spot or a warning |
+
+## Before the release (see also release_checklist.md)
+- macOS test jobs green on the final head, for every Python version.
+- `check_release.py` and `check_release.py --dist` on a fresh build.
+- The action pins bumped in their own pull request.
+
+## Release candidate: open points before `v2.2.0rc1`
+1. A tag `v2.2.0rc1` runs `release.yml`, which publishes to PyPI and creates a GitHub release. The GitHub release job
+   does not mark anything as a pre-release, so a candidate would be shown as the latest release. The job needs
+   `prerelease:` set from the tag, which is a workflow change for the owner to review.
+2. `check_release.py` wants the same version string in the package, `plugin.json` and the marketplace entry. Decide
+   whether the plugin manifests may carry `2.2.0rc1`, which is not the semantic-versioning form.
+3. PyPI never allows a version to be uploaded twice: a wrong candidate means `rc2`.
