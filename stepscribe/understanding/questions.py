@@ -21,6 +21,9 @@ from stepscribe.understanding.arm_check import is_robot
 from stepscribe.understanding.process import is_complex_guess, rules
 
 MAX_QUESTIONS = 10
+CONNECTION_QUESTION_CAP = (
+    3  # "rests on, no fasteners" questions in one run; true grouping is planned for 2.3
+)
 TINY_PART_VOLUME_SHARE = 0.01  # a part below this share of the design volume gets no role question
 GLOBAL_KINDS = ("purpose", "material", "process", "payload")
 CHEAPNESS = {
@@ -573,6 +576,74 @@ def _robot_boost(u, questions: list[Question]) -> dict[str, float]:  # type: ign
     return out
 
 
+def _is_rest(q: Question) -> bool:
+    """A "rests on, no fasteners" question: its refs are the resting instance and the supporting one."""
+    return q.kind == "connection_type" and len(q.refs) == 2
+
+
+def _name_the_others(scored: list[tuple[float, Question]]) -> list[tuple[float, Question]]:
+    """With more such questions than a run asks, each names the other instances on its support (T054).
+
+    The text is the same whether or not the others are asked, so a typed answer is printed with the pairs it covers.
+    """
+    rests = {q.id: q for _s, q in scored if _is_rest(q)}
+    if len(rests) <= CONNECTION_QUESTION_CAP:
+        return scored
+    named: list[tuple[float, Question]] = []
+    for s, q in scored:
+        if _is_rest(q):
+            subject, support = q.refs
+            others = sorted({o.refs[0] for o in rests.values() if o.refs[1] == support} - {subject})
+            if others:
+                verb = "also rests" if len(others) == 1 else "also rest"
+                note = (
+                    f" {', '.join(others)} {verb} on {support} with no fasteners: a typed answer here covers "
+                    f"{'it' if len(others) == 1 else 'them'} too, a chosen option answers this pair only."
+                )
+                q = q.model_copy(update={"text": q.text + note})
+        named.append((s, q))
+    return named
+
+
+def _cap_rests(
+    ordered: list[tuple[float, Question]],
+    total: int,
+    answers: dict[str, dict[str, Any]],
+    every: dict[str, Question],
+) -> list[tuple[float, Question]]:
+    """The ranked, unanswered questions of one run with at most CONNECTION_QUESTION_CAP "rests on" ones.
+
+    Only when the design raises more than that: a support with a typed answer has all its pairs covered.
+    """
+    from stepscribe.understanding.answers import answered_in_own_words
+
+    if total <= CONNECTION_QUESTION_CAP:
+        return ordered
+    covered = {
+        q.refs[1]
+        for qid, q in every.items()
+        if (a := answers.get(qid))
+        and a.get("status") == "answered"
+        and answered_in_own_words(a.get("value"))
+    }
+    ordered = [(s, q) for s, q in ordered if not (_is_rest(q) and q.refs[1] in covered)]
+    open_rests = [q for _s, q in ordered if _is_rest(q)]
+    shown, hidden = open_rests[:CONNECTION_QUESTION_CAP], open_rests[CONNECTION_QUESTION_CAP:]
+    later = {q.id for q in hidden}
+    ordered = [(s, q) for s, q in ordered if q.id not in later]
+    elsewhere = [q for q in hidden if q.refs[1] not in {o.refs[1] for o in shown}]
+    if shown and elsewhere:
+        last = shown[-1].id
+        note = (
+            f" {len(elsewhere)} more such question(s) about other supports are asked after these."
+        )
+        ordered = [
+            (s, q.model_copy(update={"text": q.text + note}) if q.id == last else q)
+            for s, q in ordered
+        ]
+    return ordered
+
+
 def _rank(
     scored: list[tuple[float, Question]],
     answers: dict[str, dict[str, Any]],
@@ -580,6 +651,8 @@ def _rank(
     robot: dict[str, float] | None = None,
 ) -> list[Question]:
     """Rank by value; with ``limit=None`` every question is returned, answered ones included."""
+    scored = _name_the_others(scored)
+    every = {q.id: q for _s, q in scored if _is_rest(q)}
     out: list[tuple[float, Question]] = []
     seen: set[str] = set()
     for s, q in scored:
@@ -601,6 +674,8 @@ def _rank(
             boost = robot[q.id] - s  # the robot order replaces the value score entirely
         out.append((s + boost, q))
     out.sort(key=lambda t: (-t[0], t[1].id))
+    if limit is not None:
+        out = _cap_rests(out, len(every), answers, every)
     ranked = [q for _s, q in (out if limit is None else out[:limit])]
     for i, q in enumerate(ranked, 1):
         q.priority = i
