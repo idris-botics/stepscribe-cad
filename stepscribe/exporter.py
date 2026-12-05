@@ -160,6 +160,8 @@ def _params(params: dict[str, Any]) -> dict[str, Any]:
         out["meshes"] = int(params.get("mesh_max_triangles", DEFAULT_MAX_TRIANGLES))
         if params.get("mesh_visual_max_triangles") is not None:
             out["mesh_visual"] = int(params["mesh_visual_max_triangles"])
+        if params.get("mesh_collision", "single") != "single":
+            out["mesh_collision"] = params["mesh_collision"]
     if is_extra_set(str(params.get("image_set") or "")):  # same: only when not the default set
         out["image_set"] = params["image_set"]
         out["image_max_side"] = int(params.get("image_max_side", 1200))
@@ -313,6 +315,7 @@ def export(
     meshes: bool = False,
     mesh_max_triangles: int = DEFAULT_MAX_TRIANGLES,
     mesh_visual_max_triangles: int | None = None,
+    mesh_collision: str = "single",
     image_set: str = "basic",
     image_max_side: int = 1200,
     out_name: str | None = None,
@@ -336,6 +339,7 @@ def export(
             "meshes": meshes,
             "mesh_max_triangles": mesh_max_triangles,
             "mesh_visual_max_triangles": mesh_visual_max_triangles,
+            "mesh_collision": mesh_collision,
             "image_set": image_set,
             "image_max_side": image_max_side,
         }
@@ -383,6 +387,7 @@ def export(
                 meshes=meshes,
                 mesh_max_triangles=mesh_max_triangles,
                 mesh_visual_max_triangles=mesh_visual_max_triangles,
+                mesh_collision=mesh_collision,
                 image_set=image_set,
                 image_max_side=image_max_side,
             )

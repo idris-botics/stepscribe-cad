@@ -28,13 +28,18 @@ dependencies = [
 Repository = "https://github.com/idris-botics/stepscribe-cad"
 
 [project.optional-dependencies]
-dev = ["build", "hatchling==1.32.4", "build123d", "hypothesis==6.170.17", "packaging", "psutil", "pytest", "pytest-cov", "ruff", "mypy", "pip-audit", "types-PyYAML"]
+dev = ["build", "hatchling==1.32.4", "build123d", "hypothesis==6.170.17", "packaging", "psutil", "pytest", "pytest-cov", "ruff", "mypy", "pip-audit", "types-PyYAML", "coacd==1.0.14; sys_platform != 'darwin' or platform_machine == 'arm64'"]
 mcp = ["mcp>=2,<3"]
 llm = ["httpx"]
 # Layer 2 of validate-robot: MuJoCo, for the kinematics cross-check and for simulator readiness.
 # MuJoCo has no macOS Intel wheel, so the extra installs nothing there; see docs/robot_validation.md.
 robot = [
     "mujoco==3.17.0; sys_platform != 'darwin' or platform_machine == 'arm64'",
+]
+# export --meshes --collision decompose: several convex collision pieces per link (CoACD, MIT).
+# There is no macOS Intel wheel, so the extra installs nothing there; see docs/robot_validation.md.
+collision = [
+    "coacd==1.0.14; sys_platform != 'darwin' or platform_machine == 'arm64'",
 ]
 
 [project.scripts]
@@ -97,7 +102,7 @@ files = ["stepscribe"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["OCP.*", "vtk.*"]
+module = ["OCP.*", "vtk.*", "coacd"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
