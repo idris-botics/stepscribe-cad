@@ -65,9 +65,9 @@ on a GitHub macOS runner. 2.2 keeps the main thread free for drawing there. User
 - The action pins bumped in their own pull request.
 
 ## Release candidate: open points before `v2.2.0rc1`
-1. A tag `v2.2.0rc1` runs `release.yml`, which publishes to PyPI and creates a GitHub release. The GitHub release job
-   does not mark anything as a pre-release, so a candidate would be shown as the latest release. The job needs
-   `prerelease:` set from the tag, which is a workflow change for the owner to review.
+1. A tag `v2.2.0rc1` runs `release.yml`, which publishes to PyPI and creates a GitHub release. The GitHub release is
+   marked as a pre-release from the tag (`rc`, `a`, `b`, `dev`), so a candidate is not shown as the latest release. This
+   is a workflow change: it needs the owner's review before it reaches main.
 2. `check_release.py` wants the same version string in the package, `plugin.json` and the marketplace entry. Decide
    whether the plugin manifests may carry `2.2.0rc1`, which is not the semantic-versioning form.
 3. PyPI never allows a version to be uploaded twice: a wrong candidate means `rc2`.

@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).parent.parent / ".github" / "workflows"
@@ -68,3 +69,26 @@ def test_every_job_has_a_time_limit() -> None:
             assert numbers and 15 <= min(numbers) and max(numbers) <= 180, (name, job)
             if not isinstance(spec["timeout-minutes"], str):
                 assert numbers[0] <= 90, (name, job)  # only the macOS expression may go above 90
+
+
+@pytest.mark.parametrize(
+    ("tag", "candidate"),
+    [
+        ("v2.2.0", False),
+        ("v2.1.1", False),
+        ("v10.0.0.post1", False),
+        ("v2.2.0rc1", True),
+        ("v2.2.0a1", True),
+        ("v2.2.0b2", True),
+        ("v2.2.0.dev3", True),
+    ],
+)
+def test_a_candidate_tag_makes_a_github_pre_release(tag: str, candidate: bool) -> None:
+    steps = _load("release.yml")["jobs"]["github-release"]["steps"]
+    (rule,) = [s["with"]["prerelease"] for s in steps if "prerelease" in s.get("with", {})]
+    terms = rule.removeprefix("${{").removesuffix("}}").split("||")
+    found = [re.fullmatch(r"\s*contains\(github\.ref_name, '(\w+)'\)\s*", t) for t in terms]
+    assert all(found), (
+        rule
+    )  # nothing but these terms: the test evaluates the rule GitHub will evaluate
+    assert any(m.group(1) in tag for m in found if m) is candidate

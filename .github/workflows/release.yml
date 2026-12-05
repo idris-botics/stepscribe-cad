@@ -83,3 +83,6 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2.6.2
         with:
           files: dist/*
+          # a candidate (v2.2.0rc1, also a, b and dev tags) is a pre-release, so it is not shown as the latest release;
+          # PyPI reads the same from the version number itself
+          prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'dev') }}
