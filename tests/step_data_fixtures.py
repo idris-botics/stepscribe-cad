@@ -30,8 +30,11 @@ from OCP.XCAFApp import XCAFApp_Application
 from OCP.XCAFDimTolObjects import XCAFDimTolObjects_DatumObject as DatumObject
 from OCP.XCAFDimTolObjects import XCAFDimTolObjects_DimensionObject as DimObject
 from OCP.XCAFDimTolObjects import XCAFDimTolObjects_DimensionType as DimType
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceMatReqModif as MaterialModifier
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceModif as Modifier
 from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceObject as ToleranceObject
 from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceType as ToleranceType
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceTypeValue as ZoneValue
 from OCP.XCAFDoc import (
     XCAFDoc_ColorType,
     XCAFDoc_Datum,
@@ -59,6 +62,9 @@ class Tol:
     value: float
     face: str  # "top", "bottom" or "side" of the box
     datum: str | None = None  # the name of a datum of the same part, e.g. "A"
+    zone: str | None = None  # "Diameter" or "SphericalDiameter"
+    material: str | None = None  # "M" or "L"
+    modifier: str | None = None  # a GeomToleranceModif member name without the prefix
 
 
 @dataclass
@@ -158,6 +164,20 @@ def _add_tolerances(
         obj_t = ToleranceObject()
         obj_t.SetType(getattr(ToleranceType, f"XCAFDimTolObjects_GeomToleranceType_{tol.kind}"))
         obj_t.SetValue(tol.value)
+        if tol.zone:
+            obj_t.SetTypeOfValue(
+                getattr(ZoneValue, f"XCAFDimTolObjects_GeomToleranceTypeValue_{tol.zone}")
+            )
+        if tol.material:
+            obj_t.SetMaterialRequirementModifier(
+                getattr(
+                    MaterialModifier, f"XCAFDimTolObjects_GeomToleranceMatReqModif_{tol.material}"
+                )
+            )
+        if tol.modifier:
+            obj_t.AddModifier(
+                getattr(Modifier, f"XCAFDimTolObjects_GeomToleranceModif_{tol.modifier}")
+            )
         XCAFDoc_GeomTolerance.Set_s(label_t).SetObject(obj_t)
         dt.SetGeomTolerance(sequence(tol.face), label_t)
         if tol.datum:

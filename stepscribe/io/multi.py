@@ -341,6 +341,13 @@ def read_step_files(
             replace(d, owner_key=renamed.get(d.owner_key or "", d.owner_key))
             for d in part.dimensions
         ]
+        model.tolerances += [
+            replace(t, owner_key=renamed.get(t.owner_key or "", t.owner_key))
+            for t in part.tolerances
+        ]
+        model.datums += [
+            replace(d, owner_key=renamed.get(d.owner_key or "", d.owner_key)) for d in part.datums
+        ]
         several = len(part.instances) > 1
         for rec in part.instances:
             parts = rec.path.split("/")

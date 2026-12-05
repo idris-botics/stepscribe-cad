@@ -703,6 +703,28 @@ class PmiDimension(_M):
     note: str = ""
 
 
+class PmiTolerance(_M):
+    """A geometric tolerance the STEP file states. It is repeated, not checked: the model's geometry is nominal."""
+
+    id: str  # "GDT001"
+    kind: str  # "flatness", "perpendicularity", "position", ... (the file's tolerance type)
+    value_mm: float  # the size of the tolerance zone
+    zone: Literal["width", "diameter", "spherical_diameter"] = "width"
+    material_condition: Literal["maximum", "least"] | None = None
+    max_value_mm: float | None = None
+    modifiers: list[str] = Field(default_factory=list)  # further modifiers the file states, by name
+    datums: list[str] = Field(default_factory=list)  # datum names, primary first
+    face_ids: list[str] = Field(default_factory=list)
+    note: str = ""
+
+
+class PmiDatum(_M):
+    """A datum the STEP file states, with the faces of this part that carry it."""
+
+    name: str
+    face_ids: list[str] = Field(default_factory=list)
+
+
 class StepData(_M):
     """What the STEP file itself states about a part. Absent when it states none of this."""
 
@@ -712,6 +734,17 @@ class StepData(_M):
     material: StepMaterial | None = None
     layers: list[str] = Field(default_factory=list)
     dimensions: list[PmiDimension] = Field(default_factory=list)
+    tolerances: list[PmiTolerance] = Field(default_factory=list)
+    datums: list[PmiDatum] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_tolerances(self, handler: Any) -> dict[str, Any]:
+        """A part without geometric tolerances or datums is written as it was before they were read."""
+        data: dict[str, Any] = handler(self)
+        for key in ("tolerances", "datums"):
+            if not data.get(key):
+                data.pop(key, None)
+        return data
 
 
 class InsideFacts(_M):

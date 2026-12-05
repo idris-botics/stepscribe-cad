@@ -3253,6 +3253,28 @@
       "title": "PartUnderstanding",
       "type": "object"
     },
+    "PmiDatum": {
+      "additionalProperties": false,
+      "description": "A datum the STEP file states, with the faces of this part that carry it.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "face_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Face Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "PmiDatum",
+      "type": "object"
+    },
     "PmiDimension": {
       "additionalProperties": false,
       "description": "A dimension the STEP file states, with the cross-check against the geometry where one exists.",
@@ -3343,6 +3365,95 @@
         "stated"
       ],
       "title": "PmiDimension",
+      "type": "object"
+    },
+    "PmiTolerance": {
+      "additionalProperties": false,
+      "description": "A geometric tolerance the STEP file states. It is repeated, not checked: the model's geometry is nominal.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "value_mm": {
+          "title": "Value Mm",
+          "type": "number"
+        },
+        "zone": {
+          "default": "width",
+          "enum": [
+            "width",
+            "diameter",
+            "spherical_diameter"
+          ],
+          "title": "Zone",
+          "type": "string"
+        },
+        "material_condition": {
+          "anyOf": [
+            {
+              "enum": [
+                "maximum",
+                "least"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material Condition"
+        },
+        "max_value_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Value Mm"
+        },
+        "modifiers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Modifiers",
+          "type": "array"
+        },
+        "datums": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Datums",
+          "type": "array"
+        },
+        "face_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Face Ids",
+          "type": "array"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "value_mm"
+      ],
+      "title": "PmiTolerance",
       "type": "object"
     },
     "Pocket": {
@@ -4211,6 +4322,20 @@
             "$ref": "#/$defs/PmiDimension"
           },
           "title": "Dimensions",
+          "type": "array"
+        },
+        "tolerances": {
+          "items": {
+            "$ref": "#/$defs/PmiTolerance"
+          },
+          "title": "Tolerances",
+          "type": "array"
+        },
+        "datums": {
+          "items": {
+            "$ref": "#/$defs/PmiDatum"
+          },
+          "title": "Datums",
           "type": "array"
         }
       },

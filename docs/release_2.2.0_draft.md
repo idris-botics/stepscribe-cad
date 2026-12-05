@@ -29,7 +29,7 @@ Measured by exporting the 76 generated test models and one real assembly with 2.
 | `uid` on every part and instance (`P-3f9a1c2b`, `P-3f9a1c2b#2`), beside `PRT` and `INS` | see [uid.md](uid.md), which says when a `uid` can change |
 | `web_to_next_hole_mm` on holes; contact kind `overlap`; `role`, `facing`, `opens_toward` on cut-outs; `inside` on housings; `assembly.mates`, `assembly.joins` | `report.json` |
 | `data/bom.csv` | exports and packs of assemblies |
-| A warning when the file states geometric tolerances or datums (they are not read), or more than 200 dimensions | warnings, only for such files |
+| Geometric tolerances and datums the file states, on their faces (repeated, not checked) | part files and `report.json`, only for such files |
 | "Checks run on this result" | end of `00_READ_ME_FIRST.md`. These are internal consistency checks: a pass means no contradiction was found, not that a value is right |
 | Sections: Dimensions, Mating features, Inside, Assembly order, centre of volume (when the mass is not known) | pack Markdown |
 | Commands `diff`, `verify`; options `--include`, `--no-cache` | command line |
