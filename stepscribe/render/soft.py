@@ -23,7 +23,8 @@ EDGE_TOL = (
 CLIP_MARGIN = 2.0  # pixels around the view within which edges are still stepped through
 # VTK 9.6's rule for the near and far clipping planes (vtkRenderer.ResetCameraClippingRange, parallel projection).
 # The depths handed out use it, so that a tolerance on a depth means the same distance under both renderers.
-VTK_MIN_GAP = 0.1  # of the view's half height: the least distance between the planes before they are widened
+# the least distance between the planes before they are widened, as a share of the view's half height
+VTK_MIN_GAP = 0.1
 VTK_EXPANSION = 0.5
 VTK_NEAR_LIMIT = 0.001  # the near plane is at least this share of the far one
 
