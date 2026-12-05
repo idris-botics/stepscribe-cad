@@ -15,7 +15,13 @@ that pair can be any two perpendicular directions in their plane, and each linea
 
 The difference seen between machines, for a mirror-plane normal of the body of revolution `plain_shaft` against values
 made on Windows: **about 5e-6** on a Windows CI runner and **6.3e-4** on Ubuntu (the same value in `max_dev_mm` moved
-by 2e-4). macOS was not compared.
+by 2e-4).
+
+On macOS (Apple silicon runners, Python 3.11 to 3.14, all four alike) the six fixtures of
+`tests/test_symmetry_speed.py` gave the same text, counts and folds, but for some parts of two of them (a pin, a plate
+and two pulleys) **mirror-plane normals and axis directions came with the other sign or in another order**. Both name the
+same planes and axes. A reader of `report.json` must not rely on the sign of a normal or on the place of a plane in the
+list. The macOS values are frozen in `tests/fixtures/expected/symmetry_macos.json`.
 
 ## What was measured
 `scripts/perturb_check.py` writes each pack twice, once as is and once with every eigenvector of a (nearly) degenerate

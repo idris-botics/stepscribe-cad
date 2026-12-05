@@ -158,6 +158,11 @@ RENDER_TESTS = {
     "test_an_opened_picture_of_two_stacked_plates",
     "test_the_below_sheet_is_made_for_a_part",
     "test_the_cut_sheet_is_drawn_and_captioned",
+    # tests/test_render_window_reuse.py (its platform test needs no drawing)
+    "test_one_window_draws_what_a_window_per_drawing_draws",
+    "test_an_earlier_picture_is_not_changed_by_a_later_drawing",
+    "test_a_failed_drawing_does_not_leave_its_window_in_use",
+    "test_drawing_many_pictures_does_not_keep_their_memory",
 }
 
 
