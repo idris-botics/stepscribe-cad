@@ -122,6 +122,9 @@ def golden(request: pytest.FixtureRequest):  # type: ignore[no-untyped-def]
     return check
 
 
+VTK_ONLY = (
+    "test_render_window_reuse.py"  # about VTK's windows: the software renderer cannot stand in
+)
 RENDER_FILES = {
     "test_image_contacts.py",
     "test_image_counterbore_flat.py",
@@ -159,7 +162,7 @@ RENDER_TESTS = {
     "test_an_opened_picture_of_two_stacked_plates",
     "test_the_below_sheet_is_made_for_a_part",
     "test_the_cut_sheet_is_drawn_and_captioned",
-    # tests/test_render_window_reuse.py (its platform test needs no drawing)
+    # tests/test_render_window_reuse.py (its platform test needs no drawing; these four need VTK itself)
     "test_one_window_draws_what_a_window_per_drawing_draws",
     "test_an_earlier_picture_is_not_changed_by_a_later_drawing",
     "test_a_failed_drawing_does_not_leave_its_window_in_use",
@@ -169,16 +172,19 @@ RENDER_TESTS = {
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Mark the slowest tests `slow` (``pytest -m "not slow"`` is the fast local run); skip the
-    image tests on machines where off-screen OpenGL does not work (bare CI VMs)."""
-    from stepscribe.render.raster import rendering_available
+    image tests where nothing can draw, and the tests of VTK itself where VTK cannot (bare CI VMs)."""
+    from stepscribe.render.raster import rendering_available, vtk_available
 
     slow = _slow_ids()
     for item in items:
         if item.nodeid in slow:
             item.add_marker(pytest.mark.slow)
-    if rendering_available():
+    drawing, vtk = rendering_available(), vtk_available()
+    if drawing and vtk:
         return
     skip = pytest.mark.skip(reason="off-screen rendering is not available on this machine")
     for item in items:
-        if Path(str(item.fspath)).name in RENDER_FILES or item.name in RENDER_TESTS:
+        name = Path(str(item.fspath)).name
+        listed = name in RENDER_FILES or item.name in RENDER_TESTS
+        if listed and (not drawing or name == VTK_ONLY):
             item.add_marker(skip)

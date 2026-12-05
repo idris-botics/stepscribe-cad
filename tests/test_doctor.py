@@ -92,7 +92,17 @@ def test_missing_vtk_and_mcp() -> None:
     assert mcp.level == "warn" and "optional" in mcp.detail and "stepscribe-cad[mcp]" in mcp.fix
 
 
-def test_rendering_that_does_not_work_says_what_to_do_on_each_os() -> None:
+def test_where_vtk_cannot_draw_the_software_renderer_is_named(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.delenv("STEPSCRIBE_RENDERER", raising=False)
+    c = check_with(rendering=lambda: False)
+    assert (
+        c.level == "warn" and "software renderer" in c.detail and "without images" not in c.detail
+    )
+    assert "xvfb-run" in c.fix and "driver" in c.fix
+
+
+def test_rendering_that_does_not_work_says_what_to_do_on_each_os(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("STEPSCRIBE_RENDERER", "vtk")
     c = check_with(rendering=lambda: False)
     assert c.level == "warn" and "without images" in c.detail
     assert "xvfb-run" in c.fix and "driver" in c.fix and "--no-images" in c.fix

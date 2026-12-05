@@ -34,7 +34,7 @@ def test_every_helper_started_from_an_analysing_process_passes_them(
     monkeypatch.setattr(sys, "platform", platform)
     monkeypatch.setattr(subprocess, "run", fake_run)
     analysis._run_vm_stat([analysis.VM_STAT], timeout=1)
-    raster.rendering_available.__wrapped__()  # past its cache: the call itself
+    raster.vtk_available.__wrapped__()  # past its cache: the call itself
     doctor.rendering_ok()
     assert len(seen) == 3
     for kwargs in seen:

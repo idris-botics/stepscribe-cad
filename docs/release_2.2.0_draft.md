@@ -34,6 +34,10 @@ Measured by exporting the 76 generated test models and one real assembly with 2.
 | Sections: Dimensions, Mating features, Inside, Assembly order, centre of volume (when the mass is not known) | pack Markdown |
 | Commands `diff`, `verify`; options `--include`, `--no-cache` | command line |
 
+### Images where there were none
+Where VTK cannot draw (no usable OpenGL), packs now have images, drawn by the built-in software renderer; the read-me
+says so. `STEPSCRIBE_RENDERER=vtk` gives the old behaviour.
+
 ### Order and sign in the symmetry data
 Mirror-plane normals and symmetry axis directions in `report.json` are now written with their largest component positive,
 and listed by direction, so that platforms agree. Some change sign or place against 2.1.0; the planes and axes are the
