@@ -4,8 +4,12 @@
 
 from __future__ import annotations
 
+import atexit
 import subprocess
 import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import cache
 
@@ -160,6 +164,64 @@ def rendering_available() -> bool:
     return done.returncode == 0
 
 
+def keeps_one_window(platform: str | None = None) -> bool:
+    """True where every drawing goes into the same render window: macOS.
+
+    There the buffers of an off-screen window are not given back by ``Finalize``: about 37 MB stayed for every
+    1600 x 1200 drawing (measured on a GitHub macOS runner, VTK 9.6.2), and the test process reached 38 GB. With one
+    window, resized for each drawing, the memory stays level. Other platforms keep a window per drawing. *platform* is
+    for tests.
+    """
+    return (platform or sys.platform) == "darwin"
+
+
+_window_lock = threading.Lock()
+_kept: list[vtk.vtkRenderWindow] = []  # at most one, and only where keeps_one_window() is true
+
+
+def _new_window() -> vtk.vtkRenderWindow:
+    win = vtk.vtkRenderWindow()
+    win.SetOffScreenRendering(1)
+    win.SetMultiSamples(0)
+    win.SetAlphaBitPlanes(0)
+    return win
+
+
+def _close_kept_window() -> None:
+    while _kept:
+        _kept.pop().Finalize()
+
+
+atexit.register(_close_kept_window)
+
+
+@contextmanager
+def _window_for(ren: vtk.vtkRenderer, size: tuple[int, int]) -> Iterator[vtk.vtkRenderWindow]:
+    """A window of *size* showing *ren*, for one drawing."""
+    if not keeps_one_window():
+        win = _new_window()
+        win.SetSize(*size)
+        win.AddRenderer(ren)
+        try:
+            yield win
+        finally:
+            win.Finalize()
+        return
+    with _window_lock:  # one window, so one drawing at a time
+        if not _kept:
+            _kept.append(_new_window())
+        win = _kept[0]
+        try:
+            win.SetSize(*size)
+            win.AddRenderer(ren)
+            yield win
+            win.RemoveRenderer(ren)  # releases the drawing's own graphics objects
+            win.ReleaseCurrent()  # so that another thread can draw next; without this it crashes
+        except BaseException:
+            _close_kept_window()  # a window left in an unknown state is not used again
+            raise
+
+
 def render_scene(
     items: list[SceneItem],
     camera: CameraSpec,
@@ -201,23 +263,21 @@ def render_scene(
     cam.SetViewUp(*camera.view_up)
     cam.SetParallelScale(camera.scale)
     ren.ResetCameraClippingRange()
-    win = vtk.vtkRenderWindow()
-    win.SetOffScreenRendering(1)
-    win.SetMultiSamples(0)
-    win.SetAlphaBitPlanes(0)
-    win.SetSize(w, h)
-    win.AddRenderer(ren)
-    win.Render()
-    grab = vtk.vtkWindowToImageFilter()
-    grab.SetInput(win)
-    grab.SetInputBufferTypeToRGB()
-    grab.ReadFrontBufferOff()
-    grab.Update()
-    rgb = vtk_to_numpy(grab.GetOutput().GetPointData().GetScalars()).reshape(h, w, 3)[::-1]
-    z = vtk.vtkFloatArray()
-    win.GetZbufferData(0, 0, w - 1, h - 1, z)
-    zbuf = vtk_to_numpy(z).reshape(h, w)[::-1]
-    m = cam.GetCompositeProjectionTransformMatrix(w / h, -1, 1)
-    matrix = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
-    win.Finalize()
-    return Rendered(Image.fromarray(np.ascontiguousarray(rgb)), np.array(zbuf, copy=True), matrix)
+    with _window_for(ren, (w, h)) as win:
+        win.Render()
+        grab = vtk.vtkWindowToImageFilter()
+        grab.SetInput(win)
+        grab.SetInputBufferTypeToRGB()
+        grab.ReadFrontBufferOff()
+        grab.Update()
+        rgb = np.array(
+            vtk_to_numpy(grab.GetOutput().GetPointData().GetScalars()).reshape(h, w, 3)[::-1],
+            order="C",
+        )  # a copy: nothing returned may point into memory of the window or the filter
+        z = vtk.vtkFloatArray()
+        win.GetZbufferData(0, 0, w - 1, h - 1, z)
+        zbuf = np.array(vtk_to_numpy(z).reshape(h, w)[::-1], copy=True)
+        m = cam.GetCompositeProjectionTransformMatrix(w / h, -1, 1)
+        matrix = np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)])
+        grab.SetInput(None)  # the filter must not keep the window alive
+    return Rendered(Image.fromarray(rgb), zbuf, matrix)

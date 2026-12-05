@@ -28,6 +28,7 @@ NO_GL = ("off-screen rendering is not available on this machine",)  # bare macOS
 NOT_MACOS = (
     "only on macOS: it reads the real vm_stat",  # the macOS memory query
     "only on macOS: child processes must start without fork",  # tests/test_spawn_without_fork.py
+    "only on macOS: the memory kept by drawing",  # tests/test_render_window_reuse.py
 )
 NOT_LINUX = (
     "only on Linux: it reads the real /proc/meminfo",
