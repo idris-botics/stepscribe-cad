@@ -21,7 +21,14 @@ from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
-from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_ShapeEnum
+from OCP.TopAbs import (
+    TopAbs_FACE,
+    TopAbs_IN,
+    TopAbs_OUT,
+    TopAbs_REVERSED,
+    TopAbs_ShapeEnum,
+    TopAbs_WIRE,
+)
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Face, TopoDS_Shape
 
@@ -63,6 +70,12 @@ def unique_subshapes(shape: TopoDS_Shape, kind: TopAbs_ShapeEnum) -> list[TopoDS
     m = ShapeMap()
     TopExp.MapShapes_s(shape, kind, m)
     return [m.FindKey(i) for i in range(1, m.Extent() + 1)]
+
+
+def most_inner_loops(shape: TopoDS_Shape) -> int:
+    """The most inner loops (holes in the surface) that any one face of *shape* has."""
+    wires = (len(unique_subshapes(f, TopAbs_WIRE)) for f in unique_subshapes(shape, TopAbs_FACE))
+    return max((n - 1 for n in wires), default=0)
 
 
 def to_np(p: gp_Pnt | gp_Vec | Any) -> Vec:

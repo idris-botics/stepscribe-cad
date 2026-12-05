@@ -28,7 +28,7 @@ from stepscribe.analysis import (
 )
 from stepscribe.compare.signature import assign_uids
 from stepscribe.features.holes import assemble_bores
-from stepscribe.geometry.occ_utils import unique_subshapes
+from stepscribe.geometry.occ_utils import most_inner_loops, unique_subshapes
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.ids import id_key
 from stepscribe.io.step_apply import step_data
@@ -108,7 +108,8 @@ def _analyse_bodies(
 
     from OCP.BRepTools import BRepTools
 
-    choice = worker_choice(len(bodies), max(faces.values(), default=0))
+    loops = max((most_inner_loops(shape) for _k, _n, shape, _c in bodies), default=0)
+    choice = worker_choice(len(bodies), max(faces.values(), default=0), max_loops=loops)
     workers = choice.workers
     text = choice.describe()
     if len(bodies) < PARALLEL_MIN_PARTS or sum(faces.values()) < PARALLEL_MIN_FACES:
@@ -163,7 +164,7 @@ def _analyse_bodies(
             order = sorted(range(len(bodies)), key=lambda i: -faces[id(bodies[i][2])])  # big first
             tracker.stage("parts", f"analysing {len(bodies)} parts on {workers} processes")
             retry: list[int] = []
-            split = may_split_bores(workers, max(faces.values(), default=0))  # memory rule
+            split = may_split_bores(workers, max(faces.values(), default=0), max_loops=loops)
             try:
                 with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn")) as pool:
                     pending: dict[Future[Any], tuple[str, int]] = {}

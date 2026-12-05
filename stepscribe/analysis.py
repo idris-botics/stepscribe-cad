@@ -4,7 +4,9 @@
 
 Worker memory (`estimate_worker_mb`): a part-pool worker needs about WORKER_BASE_MB plus
 WORKER_MB_PER_KFACE per thousand faces of the largest part (MB per worker). The constants come
-from hardening/H3/worker_rss.py run on SO_5DOF_ARM100_Assembly.step and SO101 Assembly.step;
+from hardening/H3/worker_rss.py run on SO_5DOF_ARM100_Assembly.step and SO101 Assembly.step.
+A face with very many holes costs far more than its face count says, so each inner loop of the
+busiest face above WORKER_FREE_LOOPS adds WORKER_MB_PER_LOOP (measured on generated plates, docs/memory.md);
 `worker_count` keeps the estimate under RAM_SHARE of the memory that is free. On macOS the free figure
 is an approximation (`vm_stat`: free + inactive + speculative pages; inactive pages are reclaimable, not
 free), and the 60 % share absorbs the difference.
@@ -314,6 +316,10 @@ def analyze_brep_file(
 
 WORKER_BASE_MB = 340.0  # interpreter + OCC + numpy, measured 341 MB at 10 faces
 WORKER_MB_PER_KFACE = 45.0  # measured about 43 MB per 1000 faces (pool worker: 383 MB at 617 faces)
+WORKER_FREE_LOOPS = 200  # up to this many inner loops on one face, the face count tells enough
+WORKER_MB_PER_LOOP = (
+    1.0  # above it: measured 1.0 MB per loop (peaks of 472, 686 and 995 MB at 400, 600, 900)
+)
 RAM_SHARE = 0.6  # of the free memory that the part workers may use
 UNKNOWN_RAM_MAX_WORKERS = 4  # pool size when the OS does not say how much memory is free
 VM_STAT = "/usr/bin/vm_stat"
@@ -322,9 +328,16 @@ MAX_PAGE_SIZE = 1 << 20
 _UNSET: Any = object()
 
 
-def estimate_worker_mb(max_faces: int) -> float:
-    """Expected peak memory of one part worker, in MB, from the face count of the largest part."""
-    return WORKER_BASE_MB + WORKER_MB_PER_KFACE * max_faces / 1000.0
+def estimate_worker_mb(max_faces: int, max_loops: int = 0) -> float:
+    """Expected peak memory of one part worker, in MB.
+
+    *max_faces* is the face count of the largest part, *max_loops* the most inner loops (holes) on any one face.
+    """
+    return (
+        WORKER_BASE_MB
+        + WORKER_MB_PER_KFACE * max_faces / 1000.0
+        + WORKER_MB_PER_LOOP * max(0, max_loops - WORKER_FREE_LOOPS)
+    )
 
 
 def parse_vm_stat(text: str) -> int | None:
@@ -520,6 +533,7 @@ def worker_choice(
     available_bytes: int | None = _UNSET,
     cpus: int | None = None,
     jobs: int | None = None,
+    max_loops: int = 0,
 ) -> WorkerChoice:
     """Processes to use for part analysis, with the rule that decided.
 
@@ -546,7 +560,7 @@ def worker_choice(
         if mem_cap < n:
             n, rule = mem_cap, "unknown free memory"
     elif max_faces > 0:
-        per_worker = estimate_worker_mb(max_faces) * 1024**2
+        per_worker = estimate_worker_mb(max_faces, max_loops) * 1024**2
         mem_cap = max(1, int(RAM_SHARE * free / (per_worker * n_jobs)))
         if mem_cap < n:
             n, rule = mem_cap, "free memory"
@@ -559,9 +573,10 @@ def worker_count(
     available_bytes: int | None = _UNSET,
     cpus: int | None = None,
     jobs: int | None = None,
+    max_loops: int = 0,
 ) -> int:
     """Processes to use for part analysis (see :func:`worker_choice` for the rule that decided)."""
-    return worker_choice(n_parts, max_faces, available_bytes, cpus, jobs).workers
+    return worker_choice(n_parts, max_faces, available_bytes, cpus, jobs, max_loops).workers
 
 
 UNKNOWN_RAM_SPLIT_WORKERS = UNKNOWN_RAM_MAX_WORKERS  # the split rule uses the same limit
@@ -572,6 +587,7 @@ def may_split_bores(
     max_faces: int,
     available_bytes: int | None = _UNSET,
     jobs: int | None = None,
+    max_loops: int = 0,
 ) -> bool:
     """Whether the ray casts of a big part may be spread over the whole pool.
 
@@ -590,7 +606,7 @@ def may_split_bores(
     if free is None:
         return workers <= UNKNOWN_RAM_SPLIT_WORKERS
     n_jobs = max(1, jobs if jobs is not None else RUNNER.max_jobs)
-    per_worker = estimate_worker_mb(max_faces) * 1024**2
+    per_worker = estimate_worker_mb(max_faces, max_loops) * 1024**2
     return workers * per_worker * n_jobs <= RAM_SHARE * free
 
 
