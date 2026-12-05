@@ -18,6 +18,7 @@ from OCP.TDF import TDF_Label
 from OCP.TopoDS import TopoDS_Shape
 from OCP.XCAFDoc import (
     XCAFDoc,
+    XCAFDoc_Datum,
     XCAFDoc_Dimension,
     XCAFDoc_DimTolTool,
     XCAFDoc_DocumentTool,
@@ -127,6 +128,47 @@ def _entry(label: TDF_Label) -> str:
     entry = TCollection_AsciiString()
     TDF_Tool.Entry_s(label, entry)
     return str(entry.ToCString())
+
+
+def unread_pmi_warning(doc_main: TDF_Label) -> str | None:
+    """One sentence naming what the file states and the report does not hold, or None.
+
+    Geometric tolerances and datums are not read, and dimensions beyond MAX_DIMENSIONS are not
+    either: dropped without a word, a file would look as if it had stated none.
+    """
+    tool = XCAFDoc_DocumentTool.DimTolTool_s(doc_main)
+    tolerances, datums, dimensions = (Sequence_TDF_Label() for _ in range(3))
+    tool.GetGeomToleranceLabels(tolerances)
+    tool.GetDatumLabels(datums)
+    tool.GetDimensionLabels(dimensions)
+    found = []
+    if tolerances.Length():
+        found.append(f"{tolerances.Length()} geometric tolerance(s)")
+    names = _datum_names(datums)
+    if names:
+        found.append(f"{len(names)} datum(s)")
+    if dimensions.Length() > MAX_DIMENSIONS:
+        found.append(
+            f"{dimensions.Length() - MAX_DIMENSIONS} dimension(s) beyond the first {MAX_DIMENSIONS}"
+        )
+    if not found:
+        return None
+    listed = " and ".join([", ".join(found[:-1]), found[-1]]) if len(found) > 1 else found[0]
+    return f"the file states {listed} that were not read: nothing in this report checks or repeats them"
+
+
+def _datum_names(labels: Sequence_TDF_Label) -> set[str]:
+    """The distinct datums behind the datum labels: a datum used by several tolerances has several labels."""
+    names: set[str] = set()
+    for i in range(1, labels.Length() + 1):
+        try:
+            name = str(
+                XCAFDoc_Datum.Set_s(labels.Value(i)).GetObject().GetName().ToCString()
+            ).strip()
+        except Exception:  # noqa: BLE001 - a datum without a readable name still counts once
+            name = ""
+        names.add(name or f"#{i}")
+    return names
 
 
 def read_dimensions(doc_main: TDF_Label) -> tuple[list[RawDimension], int]:
