@@ -72,7 +72,7 @@ def build_server() -> "MCPServer":
 
     @server.tool()
     def measure_distance(path: str, a: str, b: str, combine: bool = False) -> str:
-        """Exact minimum distance in mm between two instances (instance ID, name, or a part ID used once). A folder path needs combine=true (all its STEP files become one assembly; other files are ignored); a zip needs no flag."""
+        """Minimum distance in mm between two instances (instance ID, name, or a part ID used once), computed from their geometry by OpenCASCADE within its tolerance. A folder path needs combine=true (all its STEP files become one assembly; other files are ignored); a zip needs no flag."""
         return tools.measure_distance(path, a, b, combine=combine)
 
     @server.tool()

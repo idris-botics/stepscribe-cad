@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Three statements claimed more than they could show.** The descriptions no longer say "exact measurements", the `measure` tool no longer says "exact minimum distance", and a pack's read-me no longer calls every unprefixed statement a measured fact: some values are sampled estimates, and say so.
 - **A file's geometric tolerances and datums are no longer dropped without a word.** They are not read yet; the report's warnings now say how many the file states, and also name dimensions beyond the first 200. Files without them give the same report as before.
 - **Assemblies of many parts are analysed faster.** The grid behind the symmetry check was filled one triangle and one cell at a time; it is now filled with numpy. On a generated file of 100 different spheres the analysis took 142 s where it took 165 s, and `report.json` came out byte for byte the same.
 - **The MCP server no longer dies on macOS when a tool draws.** `render_view` and `get_questions` ended the whole server there, also in 2.1.0: macOS draws only on a program's main thread, and the tools run on worker threads. On macOS the server now runs beside the main thread, which stays free to draw, so it keeps answering while a picture is made. Drawing from a side thread of your own program on macOS is now reported as "cannot draw" instead of ending the process.

@@ -1,6 +1,6 @@
 # stepscribe-cad
 
-Give any LLM X-ray vision into your CAD model. `stepscribe` reads a STEP file and writes an **LLM context pack**: exact measurements, holes, patterns, standard parts, assembly relationships and labelled images, all computed offline by fixed rules (no AI model, no network). The output is deterministic on the same platform and dependency versions; the last digits of some numbers, and a symmetry statement for a part close to the search tolerance, may differ across platforms ([docs/determinism.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/determinism.md)).
+Give any LLM X-ray vision into your CAD model. `stepscribe` reads a STEP file and writes an **LLM context pack**: measurements, holes, patterns, standard parts, assembly relationships and labelled images, all computed offline by fixed rules (no AI model, no network). The output is deterministic on the same platform and dependency versions; the last digits of some numbers, and a symmetry statement for a part close to the search tolerance, may differ across platforms ([docs/determinism.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/determinism.md)).
 
 **[Download the 72-second demo with sound](https://github.com/idris-botics/stepscribe-cad/raw/main/docs/media/stepscribe-demo.mp4)** (5 MB, MP4). No more screenshots and long explanations to get an AI to understand your model; the web page and the three Claude Code commands; made for beginner designers who want AI support.
 
