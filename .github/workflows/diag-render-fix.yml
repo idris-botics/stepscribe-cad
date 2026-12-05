@@ -19,7 +19,7 @@ jobs:
       - name: The released 2.1.0 from PyPI, over a real MCP connection (all output)
         run: |
           python -m venv "$RUNNER_TEMP/v210"
-          "$RUNNER_TEMP/v210/bin/pip" install -q "stepscribe-cad[mcp]==2.1.0"
+          "$RUNNER_TEMP/v210/bin/pip" install -q "stepscribe-cad[mcp]==2.1.0" build123d  # build123d only makes the test model
           mkdir -p "$RUNNER_TEMP/r210" && cp diag/mcp_stdio_render.py "$RUNNER_TEMP/r210/" && cd "$RUNNER_TEMP/r210"
           set +e
           DIAG_INSTALLED=1 "$RUNNER_TEMP/v210/bin/python" mcp_stdio_render.py > out.log 2>&1
