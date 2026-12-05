@@ -80,7 +80,7 @@ jobs:
         with:
           name: dist
           path: dist/
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2.6.2
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
           files: dist/*
           # a candidate (v2.2.0rc1, also a, b and dev tags) is a pre-release, so it is not shown as the latest release;
