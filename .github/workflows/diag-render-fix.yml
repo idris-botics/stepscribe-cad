@@ -17,20 +17,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,mcp]"
-      - name: Probes, one process each
+      - name: The drawing tools over a real MCP connection
+        run: PYTHONPATH=. python diag/mcp_stdio_render.py 2>&1 | grep -v "^Extension modules" | tail -150
+      - name: Do repeated drawings of the first probe's sheet give the same pixels?
+        if: always()
         run: |
-          mkdir -p diag/out
-          for w in repeat compare thread_fresh thread_only_fresh thread_only_one; do
-            echo "=== $w"; PYTHONPATH=. python -X faulthandler diag/probe3.py $w 2>&1 | grep -v "^Extension modules" | tail -30; echo "=== $w exit ${PIPESTATUS[0]}"
-          done
-      - name: The memory test on its own
-        run: pytest "tests/test_render_window_reuse.py::test_drawing_many_pictures_does_not_keep_their_memory" -s -o addopts= -p no:cacheprovider -rs
-      - name: The MCP render tool over stdio (the server draws on a worker thread)
-        if: always()
-        run: pytest -k "mcp and render" -o addopts= -p no:cacheprovider -v -rs 2>&1 | tail -30
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
-        if: always()
-        with:
-          name: pictures
-          path: diag/out
-          if-no-files-found: ignore
+          for round in 1 2 3; do PYTHONPATH=. python diag/wave.py fresh; PYTHONPATH=. python diag/wave.py one; done
