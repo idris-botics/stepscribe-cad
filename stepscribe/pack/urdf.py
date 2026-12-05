@@ -48,18 +48,31 @@ def _mesh_header(robot: dict[str, Any], meshes: dict[str, LinkMeshes] | None) ->
     """How to load the meshes, and what each link's files weigh (empty without meshes)."""
     if not meshes:
         return []
+    cut = any(m.collision_kind == "pieces" for m in meshes.values())
     lines = [
         "Mesh paths are relative to this file: load the URDF from this folder, or keep meshes/ next",
         "to it. A tool that needs package:// paths: put this folder in a package and change the prefix.",
-        "A convex-hull collision mesh is larger than a concave link (it fills hollows and gaps): it",
-        "overestimates volume and keeps other objects further away than the real link does.",
-        "To make a link lighter, point its visual element at its collision file.",
+        *(
+            [
+                "Collision geometry is several convex pieces per link, one collision element each. They",
+                "follow the parts more closely than one hull and are still approximations: they can fill",
+                "small hollows and bores, and curved faces are flattened.",
+            ]
+            if cut
+            else [
+                "A convex-hull collision mesh is larger than a concave link (it fills hollows and gaps): it",
+                "overestimates volume and keeps other objects further away than the real link does.",
+                "To make a link lighter, point its visual element at its collision file.",
+            ]
+        ),
         "Mesh size per link (binary STL, triangles and kB):",
     ]
     for link in robot["links"]:
         m = meshes.get(link["id"])
         if m is not None:
             hull = "convex hull " if m.collision_kind == "hull" else ""
+            if m.collision_kind == "pieces":
+                hull = f"{len(m.pieces)} convex piece(s), "
             lines.append(
                 f"  {link['id']}: visual {m.visual_triangles} ({m.visual_bytes / 1000:.0f} kB), "
                 f"collision{':' if hull else ''} {hull}{m.collision_triangles} "
@@ -78,6 +91,9 @@ def _header(robot: dict[str, Any], meshes: dict[str, LinkMeshes] | None = None) 
         "Units: metres, kilograms, radians (the source numbers are mm, g, degrees).",
         (
             "Visual and collision geometry are meshes in meshes/ (binary STL, metres, in each link's "
+            "frame; the collision meshes are capped and closed convex pieces; see meshes/README.md)."
+            if meshes and any(m.collision_kind == "pieces" for m in meshes.values())
+            else "Visual and collision geometry are meshes in meshes/ (binary STL, metres, in each link's "
             "frame; the collision meshes are coarser, capped and closed, a convex hull where no closed "
             "tessellation fits the cap; see meshes/README.md)."
             if meshes
@@ -124,7 +140,7 @@ def _header(robot: dict[str, Any], meshes: dict[str, LinkMeshes] | None = None) 
 
 def _geometry(files: LinkMeshes) -> list[str]:
     out = []
-    for tag, rel in (("visual", files.visual), ("collision", files.collision)):
+    for tag, rel in (("visual", files.visual), *(("collision", f) for f in files.collision_files)):
         out += [
             f"    <{tag}>",
             '      <origin xyz="0 0 0" rpy="0 0 0"/>',

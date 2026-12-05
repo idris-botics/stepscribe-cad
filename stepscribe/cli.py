@@ -257,13 +257,31 @@ def _image_params(
     return on, {}
 
 
-def _mesh_params(meshes: bool, max_triangles: int, visual_cap: int | None) -> dict[str, Any]:
+def _mesh_params(
+    meshes: bool, max_triangles: int, visual_cap: int | None, collision: str = "single"
+) -> dict[str, Any]:
     """The export() parameters for --meshes (empty when off, so default runs are unchanged)."""
+    from stepscribe.pack import decompose
+    from stepscribe.pack.meshes import COLLISION_MODES
+
+    if collision not in COLLISION_MODES:
+        raise typer.BadParameter(
+            f"must be one of {', '.join(COLLISION_MODES)}", param_hint="--collision"
+        )
+    if collision == "decompose":
+        if not meshes:
+            raise typer.BadParameter("decompose needs --meshes", param_hint="--collision")
+        if not decompose.available():
+            raise typer.BadParameter(
+                f"decompose needs the optional extra: {decompose.INSTALL}", param_hint="--collision"
+            )
     if not meshes:
         return {}
     out: dict[str, Any] = {"meshes": True, "mesh_max_triangles": max_triangles}
     if visual_cap is not None:
         out["mesh_visual_max_triangles"] = visual_cap
+    if collision != "single":
+        out["mesh_collision"] = collision
     return out
 
 
@@ -356,6 +374,13 @@ def pack(
             help="Most triangles in one link's visual mesh, by coarser tessellation. Default: no cap.",
         ),
     ] = None,
+    collision: Annotated[
+        str,
+        typer.Option(
+            "--collision",
+            help="With --meshes: single (default, one collision mesh per link) or decompose (several convex pieces per link; needs stepscribe-cad[collision]; slow).",
+        ),
+    ] = "single",
     debug_graphs: Annotated[
         bool, typer.Option("--debug-graphs", help="Also write data/aag_<part>.json.")
     ] = False,
@@ -433,7 +458,7 @@ def pack(
             "budget_tokens": budget_tokens,
             "images": images_on,
             "export": {
-                **_mesh_params(meshes, mesh_max_triangles, visual_triangle_cap),
+                **_mesh_params(meshes, mesh_max_triangles, visual_triangle_cap, collision),
                 **image_export,
             },
         }
@@ -573,6 +598,13 @@ def export(
             help="Most triangles in one link's visual mesh, by coarser tessellation. Default: no cap.",
         ),
     ] = None,
+    collision: Annotated[
+        str,
+        typer.Option(
+            "--collision",
+            help="With --meshes: single (default, one collision mesh per link) or decompose (several convex pieces per link; needs stepscribe-cad[collision]; slow).",
+        ),
+    ] = "single",
     timings_flag: Annotated[
         bool,
         typer.Option(
@@ -636,7 +668,7 @@ def export(
             "chat_max_mb": chat_max_mb,
             "embed_images": embed_images,
             "make_zip": not no_zip,
-            **_mesh_params(meshes, mesh_max_triangles, visual_triangle_cap),
+            **_mesh_params(meshes, mesh_max_triangles, visual_triangle_cap, collision),
             **image_export,
         },
     }
