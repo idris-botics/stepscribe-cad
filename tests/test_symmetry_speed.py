@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,10 @@ import pytest
 from stepscribe.geometry.pointdist import SurfaceGrid, sample_surface
 
 EXPECTED = Path(__file__).parent / "fixtures" / "expected" / "symmetry.json"
+# macOS (Apple's linear algebra) gives some mirror-plane normals and symmetry axes the other sign or another order than
+# Windows and Linux; the same on Python 3.11 to 3.14. Its records are frozen too, for the fixtures that differ, and
+# test_the_macos_record_differs_only_in_sign_and_order holds them to the same symmetry as the others.
+EXPECTED_MACOS = EXPECTED.with_name("symmetry_macos.json")
 TOL = 0.05
 # Seen against the frozen values (made on Windows): 5e-6 on a Windows CI runner and 6.3e-4 on Ubuntu (a mirror-plane
 # normal of the body of revolution `plain_shaft`). 5e-3 is a rotation of 0.29 degrees on a unit vector, 8x the largest
@@ -42,6 +47,58 @@ def test_the_symmetry_comparison_is_exact_where_it_must_be() -> None:
     assert not _same([1.0], [1.0, 2.0])
     assert not _same({"c": True}, {"c": False})
     assert not _same({"d": "at least 2 mirror plane(s)"}, {"d": "2 mirror plane(s)"})
+
+
+def _expected(name: str, platform: str) -> dict:  # type: ignore[type-arg]
+    base = json.loads(EXPECTED.read_text(encoding="utf-8"))[name]
+    if platform != "darwin":
+        return base
+    return json.loads(EXPECTED_MACOS.read_text(encoding="utf-8")).get(name, base)
+
+
+def _way(vector: dict[str, float]) -> dict[str, float]:
+    """The direction with the sign taken out: its first component that is not noise is positive."""
+    first = next(vector[k] for k in "xyz" if abs(vector[k]) > FLOAT_NOISE)
+    return {k: v if first > 0 else -v for k, v in vector.items()}
+
+
+def _unsigned(symmetry: dict) -> dict:  # type: ignore[type-arg]
+    """A symmetry record without what a plane normal or an axis direction cannot say: its sign and its place in the list."""
+    out = json.loads(json.dumps(symmetry))
+    for plane in out["mirror_planes"]:
+        plane["normal"] = _way(plane["normal"])
+    for turn in out["rotational"]:
+        turn["axis"]["direction"] = _way(turn["axis"]["direction"])
+    for key, direction in (
+        ("mirror_planes", lambda e: e["normal"]),
+        ("rotational", lambda e: e["axis"]["direction"]),
+    ):
+        out[key].sort(key=lambda e: [round(direction(e)[k], 2) for k in "xyz"])
+    return out
+
+
+def test_the_sign_and_order_comparison_still_sees_another_symmetry() -> None:
+    def record(*normals: tuple[float, float, float], fold: int = 2) -> dict:  # type: ignore[type-arg]
+        return {
+            "mirror_planes": [{"normal": dict(zip("xyz", n, strict=True))} for n in normals],
+            "rotational": [{"axis": {"direction": {"x": 0.0, "y": 0.0, "z": 1.0}}, "fold": fold}],
+        }
+
+    a = record((1.0, 0.0, 0.0), (1e-16, 0.6, 0.8))
+    assert _same(_unsigned(a), _unsigned(record((0.0, -0.6, -0.8), (-1.0, 0.0, 1e-16))))
+    assert not _same(_unsigned(a), _unsigned(record((1.0, 0.0, 0.0), (0.0, 0.6, -0.8))))
+    assert not _same(_unsigned(a), _unsigned(record((1.0, 0.0, 0.0))))
+    assert not _same(_unsigned(a), _unsigned(record((1.0, 0.0, 0.0), (0.0, 0.6, 0.8), fold=4)))
+
+
+def test_the_macos_record_differs_only_in_sign_and_order() -> None:
+    base = json.loads(EXPECTED.read_text(encoding="utf-8"))
+    macos = json.loads(EXPECTED_MACOS.read_text(encoding="utf-8"))
+    assert macos and set(macos) <= set(base)
+    for name, parts in macos.items():
+        assert parts.keys() == base[name].keys()
+        for part, symmetry in parts.items():
+            assert _same(_unsigned(symmetry), _unsigned(base[name][part])), (name, part)
 
 
 def _cube(size: float = 20.0) -> tuple[np.ndarray, np.ndarray]:
@@ -114,7 +171,7 @@ def test_symmetry_result_is_unchanged(analyses, name: str) -> None:  # type: ign
     # plane (a degenerate eigenvalue), and the last digits of an eigenvector depend on the BLAS build of the machine.
     # Text, keys, list lengths and booleans stay exact.
     """Frozen from the code before the change (tests/fixtures/expected/symmetry.json): every field, every part."""
-    expected = json.loads(EXPECTED.read_text(encoding="utf-8"))[name]
+    expected = _expected(name, sys.platform)
     report = analyses(name).report
     got = {
         p.name: json.loads(json.dumps(p.understanding.symmetry.model_dump()))
