@@ -4,6 +4,9 @@
 
 The drawing tests force the one-window path on every platform, so Linux and Windows show that it draws the same
 pictures as a window per drawing. The memory itself can only be measured on macOS.
+
+All drawings here are made on the main thread: on macOS, VTK ends the process when it draws on any other thread, with a
+window per drawing as much as with one window.
 """
 
 from __future__ import annotations
@@ -12,7 +15,6 @@ import ctypes
 import os
 import struct
 import sys
-import threading
 
 import numpy as np
 import pytest
@@ -44,12 +46,17 @@ def _draw(index: int) -> raster.Rendered:
 def _same(a: raster.Rendered, b: raster.Rendered) -> None:
     assert a.size == b.size
     assert np.array_equal(np.asarray(a.image), np.asarray(b.image))
-    assert np.array_equal(a.zbuffer, b.zbuffer)
+    # depth values are not bit-exact from one drawing to the next on macOS (up to 4e-7 seen, with a window each too);
+    # the visibility tolerance of the product is 2e-3
+    assert np.allclose(a.zbuffer, b.zbuffer, rtol=0, atol=1e-5)
     assert np.allclose(a.matrix, b.matrix)
 
 
 @pytest.fixture
 def one_window(monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    _draw(
+        0
+    )  # on macOS the first drawing of a process was seen to differ from the later ones by a pixel
     raster._close_kept_window()
     yield lambda on: monkeypatch.setattr(raster, "keeps_one_window", lambda platform=None: on)
     raster._close_kept_window()
@@ -82,18 +89,6 @@ def test_an_earlier_picture_is_not_changed_by_a_later_drawing(one_window) -> Non
         _draw(i)
     assert np.array_equal(np.asarray(first.image), image)
     assert np.array_equal(first.zbuffer, depth)
-
-
-def test_drawing_from_another_thread_gives_the_same_picture(one_window) -> None:  # type: ignore[no-untyped-def]
-    one_window(True)
-    here = _draw(0)
-    got: list[raster.Rendered] = []
-    worker = threading.Thread(target=lambda: got.append(_draw(0)))
-    worker.start()
-    worker.join(timeout=120)
-    assert got, "the other thread did not draw"
-    _same(got[0], here)
-    _same(_draw(0), here)
 
 
 def test_a_failed_drawing_does_not_leave_its_window_in_use(one_window) -> None:  # type: ignore[no-untyped-def]

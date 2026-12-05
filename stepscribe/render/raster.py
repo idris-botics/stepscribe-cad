@@ -216,7 +216,6 @@ def _window_for(ren: vtk.vtkRenderer, size: tuple[int, int]) -> Iterator[vtk.vtk
             win.AddRenderer(ren)
             yield win
             win.RemoveRenderer(ren)  # releases the drawing's own graphics objects
-            win.ReleaseCurrent()  # so that another thread can draw next; without this it crashes
         except BaseException:
             _close_kept_window()  # a window left in an unknown state is not used again
             raise

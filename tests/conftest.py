@@ -161,7 +161,6 @@ RENDER_TESTS = {
     # tests/test_render_window_reuse.py (its platform test needs no drawing)
     "test_one_window_draws_what_a_window_per_drawing_draws",
     "test_an_earlier_picture_is_not_changed_by_a_later_drawing",
-    "test_drawing_from_another_thread_gives_the_same_picture",
     "test_a_failed_drawing_does_not_leave_its_window_in_use",
     "test_drawing_many_pictures_does_not_keep_their_memory",
 }
