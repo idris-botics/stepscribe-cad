@@ -7,6 +7,7 @@ Shapes are made here. What CoACD returns is not frozen: it has not been compared
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
@@ -215,7 +216,7 @@ def test_the_command_refuses_a_wrong_use(
     result = CliRunner().invoke(
         app, ["pack", str(step_files["plate_4xM3"]), "--out", str(tmp_path), *args]
     )
-    assert result.exit_code != 0 and said in _plain(result.output)
+    assert result.exit_code != 0 and _plain(said) in _plain(result.output)
     assert not list(tmp_path.iterdir())
 
 
@@ -241,5 +242,6 @@ def test_without_the_extra_the_command_says_how_to_install_it(
 
 
 def _plain(text: str) -> str:
-    """The message without the box typer draws round it."""
-    return " ".join(text.replace("│", " ").split())
+    """The message without colour codes (CI forces them), typer's box round it, or any spacing: a narrow
+    terminal wraps anywhere."""
+    return "".join(re.sub(r"\x1b\[[0-9;]*m", "", text).replace("│", "").split())
