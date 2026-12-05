@@ -31,3 +31,7 @@ A stated dimension whose faces can be found on the part gets a cross-check line:
 `From the STEP file: dimension PMI001 (linear distance) on F0002, F0007, stated 25 +0.1/-0.1 mm; measured 25.02 mm (within the stated tolerance).`
 
 Cross-checked: the linear distance between two faces (shortest distance) and the diameter or radius of a cylindrical face. Other dimension types and angles are reported with a note and not cross-checked. A file whose length unit is not mm is not cross-checked. A dimension with no tolerance gets the measured value and no verdict. The faces are matched by centroid and area, so a dimension that belongs to another body of the same file is attached to that body.
+
+## What is not read
+
+Geometric tolerances (flatness, perpendicularity, position and the rest), datums, and dimensions beyond the first 200 of a file are not read. A report on a file that states any of them says so in its warnings, with the count: "the file states 2 geometric tolerance(s) and 1 datum(s) that were not read: nothing in this report checks or repeats them". The count is of what OpenCASCADE finds as data in the file. Tolerances that are only drawn as annotation graphics are not data and are not counted.
