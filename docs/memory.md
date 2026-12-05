@@ -1,8 +1,8 @@
 # Memory use of an analysis
 
-Measured on Windows 11, Python 3.12, one laptop, on generated inputs. Peaks are the true peak of the process (the
-operating system's own counter, not a sample). `tests/test_memory_budget.py` holds each of these with headroom of about
-one half and runs with the full suite; other platforms are held to the same budgets there.
+Measured on Windows 11, Python 3.12, one laptop, on generated inputs, unless a table says otherwise. Peaks are the true
+peak of the process (the operating system's own counter, not a sample). `tests/test_memory_budget.py` holds them with
+fixed budgets and runs with the full suite on every platform.
 
 ## Numbers
 | Input | Faces of the largest part | Peak | What the worker pool assumes for it |
@@ -14,6 +14,22 @@ one half and runs with the full suite; other platforms are held to the same budg
 
 **No growth over repeated runs.** Analysing the same 40-part assembly 14 times in one process held 265 MB after the
 first run, 268 MB after the third and 269 MB after the fourteenth.
+
+## Linux and macOS
+Measured on GitHub's runners (Python 3.12). "Total" is everything resident. "Own" is what each further worker adds: on
+Linux the total without file-backed pages (sampled every 10 ms for this table), on macOS the largest physical footprint.
+
+| Input, one process | Linux total | Linux own | macOS total | macOS own | Windows total |
+|---|---|---|---|---|---|
+| imports only | 373 MB | 128 MB | 301 MB | 137 MB | 230 MB |
+| 40 different small plates | 433 MB | 147 MB | 349 MB | 151 MB | 260 MB |
+| plate with 200 through holes | 498 MB | 218 MB | 465 MB | 234 MB | 330 MB |
+| plate with 600 through holes | 858 MB | 578 MB | 745 MB | 639 MB | 685 MB |
+
+Linux's larger total is about 245 MB of library pages (OpenCASCADE 136 MB, VTK, numpy and others) that all workers
+share. With 100 different small plates, the whole process tree on Linux (proportional set size, which counts shared pages
+once) peaked at 646 MB with a pool of 2 and 940 MB with a pool of 4: about 150 MB for each further worker, where the pool
+assumes 340 MB.
 
 ## Known gap: a face with many holes costs far more than the pool assumes
 The pool is sized from `estimate_worker_mb` (`stepscribe/analysis.py`): 340 MB plus 45 MB per thousand faces of the
