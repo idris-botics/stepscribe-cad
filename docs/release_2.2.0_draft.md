@@ -34,6 +34,11 @@ Measured by exporting the 76 generated test models and one real assembly with 2.
 | Sections: Dimensions, Mating features, Inside, Assembly order, centre of volume (when the mass is not known) | pack Markdown |
 | Commands `diff`, `verify`; options `--include`, `--no-cache` | command line |
 
+### Order and sign in the symmetry data
+Mirror-plane normals and symmetry axis directions in `report.json` are now written with their largest component positive,
+and listed by direction, so that platforms agree. Some change sign or place against 2.1.0; the planes and axes are the
+same ones.
+
 ### Wording that changed
 - Symmetry says what was tested: "at least 5 mirror plane(s)", "axisymmetric about Z", "at least 12-fold".
 - The pack's read-me no longer says "deterministic" without a condition: the same file gives the same output on the same

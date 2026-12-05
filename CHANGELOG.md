@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Mirror planes and symmetry axes are written one way on every platform.** Each normal and axis direction now has its largest component positive, and the lists are ordered by direction; before, the sign and order came from the platform's linear-algebra library. The same planes and axes are found, and the text is unchanged on the test models; in `report.json` some normals change sign and some lists change order.
 - **Three statements claimed more than they could show.** The descriptions no longer say "exact measurements", the `measure` tool no longer says "exact minimum distance", and a pack's read-me no longer calls every unprefixed statement a measured fact: some values are sampled estimates, and say so.
 - **A file's geometric tolerances and datums are no longer dropped without a word.** They are not read yet; the report's warnings now say how many the file states, and also name dimensions beyond the first 200. Files without them give the same report as before.
 - **Assemblies of many parts are analysed faster.** The grid behind the symmetry check was filled one triangle and one cell at a time; it is now filled with numpy. On a generated file of 100 different spheres the analysis took 142 s where it took 165 s, and `report.json` came out byte for byte the same.
