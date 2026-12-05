@@ -101,10 +101,12 @@ def test_a_plate_with_many_holes_stays_in_its_budget(
 ) -> None:
     got = _measure(_step(tmp_path, f"plate{holes}", _plate(holes)), tmp_path)
     assert got["faces"] == holes + 6 and got["parts"] == 1
-    print(
-        f"\n{holes} holes: peak {got['peak']:.0f} MB; pool estimate {estimate_worker_mb(got['faces']):.0f} MB"
-    )
+    estimate = estimate_worker_mb(got["faces"], holes)  # the two flat faces carry every hole
+    print(f"\n{holes} holes: peak {got['peak']:.0f} MB; pool estimate {estimate:.0f} MB")
     assert got["peak"] < budget_mb, got
+    assert got["peak"] < 1.35 * estimate, (
+        got
+    )  # the pool is sized from it; the slack is for other platforms
 
 
 def test_many_small_parts_stay_within_the_pool_estimate(tmp_path: Path) -> None:

@@ -17,7 +17,7 @@ their output with 2.1.0.
 - **Fixes:** closed loops give a one-tree URDF; overlapping solids are reported as overlapping; blind holes are never
   clearance holes; an interrupted export keeps the previous one; the MCP stream no longer carries OpenCASCADE's messages;
   on macOS, drawing images no longer keeps their memory, which ended in a process that froze; the MCP server no
-  longer dies there when a tool draws.
+  longer dies there when a tool draws; parts with hundreds of holes in one face get fewer part workers.
 
 ## What changed in your output (coming from 2.1.0)
 Measured by exporting the 76 generated test models and one real assembly with 2.1.0 and with the 2.2 branch.
