@@ -16,7 +16,7 @@ their output with 2.1.0.
 - **Data:** report schema 0.8.0 (additive), a stable `uid` on parts and instances, `data/bom.csv` for assemblies.
 - **Fixes:** closed loops give a one-tree URDF; overlapping solids are reported as overlapping; blind holes are never
   clearance holes; an interrupted export keeps the previous one; the MCP stream no longer carries OpenCASCADE's messages;
-  a hang on macOS after drawing images is fixed.
+  on macOS, drawing images no longer keeps their memory, which ended in a process that froze.
 
 ## What changed in your output (coming from 2.1.0)
 Measured by exporting the 76 generated test models and one real assembly with 2.1.0 and with the 2.2 branch.
@@ -51,6 +51,12 @@ Measured by exporting the 76 generated test models and one real assembly with 2.
 | A group of parts with no modelled joint that touches another part | "high" weak spot | "info" |
 | A part too small to matter (under 1 % of the volume) | asked for its role | not asked |
 | A thin wall between two holes; a bore open to the edge | not said | a weak spot or a warning |
+
+## Known problem on macOS (open, needs a decision)
+VTK ends the process on macOS when it draws on any thread but the main one. The MCP library runs ordinary tools on
+worker threads, so there `render_view` and `get_questions` end the MCP server (`section` works). Seen over a real MCP
+connection on a GitHub macOS runner with the 2.2 branch, and with the published 2.1.0 installed from PyPI. The command line and the web UI draw on the main thread of
+their process. A release needs a fix or a stated limitation.
 
 ## Before the release (see also release_checklist.md)
 - macOS test jobs green on the final head, for every Python version.
