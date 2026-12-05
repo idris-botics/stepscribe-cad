@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Two defects of 2.1.0 on macOS. The report schema stays 0.7.0 and no output changes.
+
+- **The MCP server no longer dies on macOS when a tool draws.** In 2.1.0, `render_view` and `get_questions` ended the whole server there: macOS draws only on a program's main thread, and the tools run on worker threads. On macOS the server now runs beside the main thread, which stays free to draw, so it keeps answering while a picture is made. Drawing from a side thread of your own program on macOS is now reported as "cannot draw" instead of ending the process.
+- **Drawing images on macOS no longer keeps their memory.** Every picture was drawn in a new off-screen window, and on macOS its buffers stayed after it was closed: about 37 MB for each 1600 x 1200 drawing (measured on a GitHub macOS runner), so a long export, or a server that stays up, grew without limit. The macOS test process reached 38 GB and then froze while starting a helper program. On macOS all drawings now use one window, resized for each; Linux and Windows draw as before.
+
 ## 2.1.0 (2026-11-09)
 
 The report schema is **0.7.0** (it was 0.6.0). Every new field is optional and appears only where it applies, so a report written under 0.6.0 still loads and the `report.json` of an input that touches none of this has only the new `schema_version`. Everything in 2.1 is an estimate from the file; no number here is an accuracy figure.

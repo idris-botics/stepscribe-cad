@@ -192,11 +192,12 @@ def enable_crash_log() -> Path:
 
 def main() -> None:
     """Run the server over stdio."""
-    from stepscribe import procutil
+    from stepscribe import mainthread, procutil
 
     enable_crash_log()  # first, so a crash in anything below leaves a trace
     procutil.install_cleanup()
-    build_server().run()
+    # tools run on worker threads, and macOS only draws on the main thread: it stays free for that there
+    mainthread.serve_beside(build_server().run)
 
 
 if __name__ == "__main__":

@@ -119,6 +119,7 @@ RENDER_FILES = {
     "test_no_clipping.py",
     "test_export.py",
     "test_understanding_pack.py",
+    "test_mcp_stdio_drawing.py",
 }
 RENDER_TESTS = {
     "test_image_tools_return_small_pngs_and_panel_text",
@@ -127,6 +128,11 @@ RENDER_TESTS = {
     "test_the_image_set_decides_which_images_the_page_lists[basic-False]",
     "test_the_image_set_decides_which_images_the_page_lists[standard-True]",
     "test_interview_over_http",
+    # tests/test_render_window_reuse.py (its platform test needs no drawing)
+    "test_one_window_draws_what_a_window_per_drawing_draws",
+    "test_an_earlier_picture_is_not_changed_by_a_later_drawing",
+    "test_a_failed_drawing_does_not_leave_its_window_in_use",
+    "test_drawing_many_pictures_does_not_keep_their_memory",
 }
 
 

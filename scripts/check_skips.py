@@ -23,9 +23,17 @@ EVERYWHERE = (
     "the claude CLI is not installed",
     "yourdfpy is not installed (optional: install it yourself)",
 )
-WINDOWS_ONLY = ("POSIX permissions", "needs symlinks", "POSIX process groups")
+WINDOWS_ONLY = (
+    "POSIX permissions",
+    "needs symlinks",
+    "POSIX process groups",
+    "needs POSIX signals",
+)
 NO_GL = ("off-screen rendering is not available on this machine",)  # bare macOS / Windows VMs
-NOT_MACOS = ("only on macOS: it reads the real vm_stat",)  # the one test of the macOS memory query
+NOT_MACOS = (
+    "only on macOS: it reads the real vm_stat",  # the one test of the macOS memory query
+    "only on macOS: the memory kept by drawing",
+)
 NOT_LINUX = (
     "only on Linux: it reads the real /proc/meminfo",
 )  # the one test of the Linux memory query
