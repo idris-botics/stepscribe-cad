@@ -15,7 +15,7 @@ async def main(tool: str, args: dict, cache: str, err) -> None:
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "stepscribe", "mcp"],
-        env={**os.environ, "STEPSCRIBE_CACHE": cache, "PYTHONPATH": str(Path.cwd())},
+        env={**os.environ, "STEPSCRIBE_CACHE": cache, **({} if os.environ.get("DIAG_INSTALLED") else {"PYTHONPATH": str(Path.cwd())})},
     )
     async with stdio_client(params, errlog=err) as (read, write):
         async with ClientSession(read, write) as session:

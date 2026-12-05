@@ -17,9 +17,16 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev,mcp]"
-      - name: The drawing tools over a real MCP connection
-        run: PYTHONPATH=. python diag/mcp_stdio_render.py 2>&1 | grep -v "^Extension modules" | tail -150
-      - name: Do repeated drawings of the first probe's sheet give the same pixels?
-        if: always()
+      - name: The released 2.1.0 from PyPI, over a real MCP connection
         run: |
-          for round in 1 2 3; do PYTHONPATH=. python diag/wave.py fresh; PYTHONPATH=. python diag/wave.py one; done
+          python -m venv "$RUNNER_TEMP/v210"
+          "$RUNNER_TEMP/v210/bin/pip" install -q "stepscribe-cad[mcp]==2.1.0"
+          mkdir -p "$RUNNER_TEMP/r210" && cp diag/mcp_stdio_render.py "$RUNNER_TEMP/r210/" && cd "$RUNNER_TEMP/r210"
+          DIAG_INSTALLED=1 "$RUNNER_TEMP/v210/bin/python" mcp_stdio_render.py 2>&1 | grep -v "^Extension modules" | grep -E "render_view|section|get_questions|Fatal|server.py" | cut -c1-200
+          "$RUNNER_TEMP/v210/bin/python" -m stepscribe --version; "$RUNNER_TEMP/v210/bin/pip" list 2>/dev/null | grep -i -E "^mcp |^vtk "
+      - name: The prototype (tools on the main thread), over a real MCP connection
+        if: always()
+        run: PYTHONPATH=. python diag/mcp_stdio_render.py 2>&1 | grep -v "^Extension modules" | tail -60
+      - name: The MCP tests with the prototype
+        if: always()
+        run: pytest tests/test_mcp.py tests/test_mcp_crash_log.py -o addopts= -q -p no:cacheprovider -rs 2>&1 | tail -15

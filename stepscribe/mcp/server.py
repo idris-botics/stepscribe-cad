@@ -8,7 +8,9 @@ Needs the optional extra: ``pip install "stepscribe-cad[mcp]"``. The analysis to
 
 # No `from __future__ import annotations`: the SDK reads real annotations (Image is a local import).
 import faulthandler
+import functools
 import os
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -29,7 +31,7 @@ INSTRUCTIONS = (
 )
 
 
-def build_server() -> "MCPServer":
+def build_server(platform: str | None = None) -> "MCPServer":
     """Create the MCP server with every tool registered."""
     try:
         from mcp.server.mcpserver import Image, MCPServer
@@ -38,6 +40,21 @@ def build_server() -> "MCPServer":
 
     set_headless()
     server = MCPServer("stepscribe", instructions=INSTRUCTIONS)
+    if (platform or sys.platform) == "darwin":  # PROTOTYPE: Cocoa draws on the main thread only
+        register = server.tool
+
+        def on_main_thread(*a: Any, **k: Any) -> Any:
+            def wrap(fn: Any) -> Any:
+                @functools.wraps(fn)
+                async def run(*args: Any, **kwargs: Any) -> Any:
+                    return fn(*args, **kwargs)  # on the event loop's thread, which is the main thread
+
+                register(*a, **k)(run)
+                return fn
+
+            return wrap
+
+        server.tool = on_main_thread  # type: ignore[method-assign]
 
     @server.tool()
     def get_overview(path: str, combine: bool = False) -> str:
