@@ -140,6 +140,7 @@ RENDER_FILES = {
     "test_no_clipping.py",
     "test_export.py",
     "test_understanding_pack.py",
+    "test_mcp_stdio_drawing.py",
 }
 RENDER_TESTS = {
     "test_image_tools_return_small_pngs_and_panel_text",

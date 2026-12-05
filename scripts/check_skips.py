@@ -23,7 +23,12 @@ EVERYWHERE = (
     "the claude CLI is not installed",
     "yourdfpy is not installed (optional: install it yourself)",
 )
-WINDOWS_ONLY = ("POSIX permissions", "needs symlinks", "POSIX process groups")
+WINDOWS_ONLY = (
+    "POSIX permissions",
+    "needs symlinks",
+    "POSIX process groups",
+    "needs POSIX signals",
+)
 NO_GL = ("off-screen rendering is not available on this machine",)  # bare macOS / Windows VMs
 NOT_MACOS = (
     "only on macOS: it reads the real vm_stat",  # the macOS memory query
