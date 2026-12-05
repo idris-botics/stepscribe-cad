@@ -151,6 +151,30 @@ def test_it_draws_nearly_what_vtk_draws(monkeypatch: pytest.MonkeyPatch) -> None
         assert ours_at[0] == pytest.approx(va[0], abs=0.5) and ours_at[1] == pytest.approx(
             va[1], abs=0.5
         )
+        assert ours_at[2] == pytest.approx(va[2], abs=1e-6)
+
+
+@pytest.mark.skipif(
+    not raster.vtk_available(), reason="off-screen rendering is not available on this machine"
+)
+@pytest.mark.parametrize(
+    ("hi", "view"),
+    [((40, 20, 10), "iso"), ((8, 8, 0.5), "front"), ((400, 400, 0.01), "top")],  # last: very flat
+)
+def test_its_depths_are_between_the_same_planes_as_vtks(
+    hi: tuple[float, float, float], view: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tolerance on a depth (is this sample point visible?) must mean the same distance under both."""
+    items = [_box((0, 0, 0), hi, "A")]
+    camera = standard_camera(view, items)
+    monkeypatch.setenv(raster.RENDERER_ENV, "vtk")
+    real = raster.render_scene(items, camera, (320, 240))
+    monkeypatch.setenv(raster.RENDERER_ENV, "numpy")
+    ours = raster.render_scene(items, camera, (320, 240))
+    assert np.allclose(ours.matrix[2], real.matrix[2], rtol=1e-6, atol=1e-9)
+    both = (ours.zbuffer < 1.0) & (real.zbuffer < 1.0)
+    assert both.mean() > 0.05
+    assert np.percentile(np.abs(ours.zbuffer - real.zbuffer)[both], 90) < 1e-4
 
 
 def test_the_setting_chooses_the_renderer(monkeypatch: pytest.MonkeyPatch) -> None:

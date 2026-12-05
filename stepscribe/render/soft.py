@@ -21,6 +21,11 @@ EDGE_TOL = (
     2e-3  # an edge this close behind the surface under it is still drawn (as raster.DEPTH_TOL)
 )
 CLIP_MARGIN = 2.0  # pixels around the view within which edges are still stepped through
+# VTK 9.6's rule for the near and far clipping planes (vtkRenderer.ResetCameraClippingRange, parallel projection).
+# The depths handed out use it, so that a tolerance on a depth means the same distance under both renderers.
+VTK_MIN_GAP = 0.1  # of the view's half height: the least distance between the planes before they are widened
+VTK_EXPANSION = 0.5
+VTK_NEAR_LIMIT = 0.001  # the near plane is at least this share of the far one
 
 
 def _dot(points: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -47,6 +52,20 @@ def _place(item: SceneItem, points: np.ndarray) -> np.ndarray:
     return out
 
 
+def _vtk_planes(nearest: float, farthest: float, half_height: float) -> tuple[float, float]:
+    """Distances from the camera of the clipping planes VTK sets for a scene between *nearest* and *farthest*."""
+    near, far = nearest, farthest
+    widen = (VTK_MIN_GAP * half_height - (far - near)) / 2
+    if widen > 0:
+        near, far = near - widen, far + widen
+    near = max(near, 0.0)
+    near = 0.99 * near - (far - near) * VTK_EXPANSION
+    far = 1.01 * far + (far - near) * VTK_EXPANSION
+    if near >= far:
+        near = 0.01 * far
+    return max(near, VTK_NEAR_LIMIT * far), far
+
+
 class _View:
     """The orthographic camera: world points to (pixel x, pixel y from the top, depth in [0, 1])."""
 
@@ -65,8 +84,12 @@ class _View:
         )
         depth = _dot(corners - self.focal, self.forward)
         pad = float(depth.max() - depth.min()) * 0.01 + 1e-9
-        self.near = float(depth.min()) - pad
+        self.near = float(depth.min()) - pad  # drawing: planes close around the scene
         self.span = float(depth.max() - depth.min()) + 2 * pad
+        eye = float(_dot(self.focal - np.asarray(camera.position, dtype=float), self.forward))
+        near, far = _vtk_planes(float(depth.min()) + eye, float(depth.max()) + eye, self.half_h)
+        self.out_near = near - eye  # what is handed out: VTK's planes, from the focal point
+        self.out_span = far - near
 
     def project(self, points: np.ndarray) -> np.ndarray:
         p = points - self.focal
@@ -75,6 +98,12 @@ class _View:
         z = (_dot(p, self.forward) - self.near) / self.span
         return np.stack([x, y, z], axis=-1)
 
+    def handed_out(self, zbuf: np.ndarray) -> np.ndarray:
+        """The depth buffer between VTK's planes; 1.0 stays "nothing drawn"."""
+        moved = (zbuf * self.span + self.near - self.out_near) / self.out_span
+        out: np.ndarray = np.where(zbuf < 1.0, moved, 1.0)
+        return out
+
     def matrix(self) -> np.ndarray:
         """The same projection as a 4x4 world -> clip matrix (see raster.Rendered.project)."""
         out = np.zeros((4, 4))
@@ -82,8 +111,8 @@ class _View:
         out[0, 3] = -_dot(self.focal, self.right) / self.half_w
         out[1, :3] = self.up / self.half_h
         out[1, 3] = -_dot(self.focal, self.up) / self.half_h
-        out[2, :3] = 2 * self.forward / self.span
-        out[2, 3] = -2 * (_dot(self.focal, self.forward) + self.near) / self.span - 1
+        out[2, :3] = 2 * self.forward / self.out_span
+        out[2, 3] = -2 * (_dot(self.focal, self.forward) + self.out_near) / self.out_span - 1
         out[3, 3] = 1.0
         return out
 
@@ -266,4 +295,5 @@ def draw(
     if segments:
         _lines(view, np.concatenate(segments), zbuf, rgb)
     shape = (view.h, view.w)
-    return rgb.reshape(*shape, 3), zbuf.reshape(shape).astype(np.float32), view.matrix()
+    depths = view.handed_out(zbuf).reshape(shape).astype(np.float32)
+    return rgb.reshape(*shape, 3), depths, view.matrix()
