@@ -71,6 +71,42 @@ def _point_triangles_distance(p: Vec, a: np.ndarray, b: np.ndarray, c: np.ndarra
 
 EARLY_POINTS = 16  # checked one by one before the batches
 BATCH_POINTS = 64  # points per numpy call
+CELL_BLOCK = 2_000_000  # (triangle, cell) pairs expanded per step while a grid is built
+
+
+def _cell_members(first: np.ndarray, last: np.ndarray) -> dict[tuple[int, int, int], np.ndarray]:
+    """Cell -> the triangles whose box reaches it, in ascending order.
+
+    *first* and *last* are (n, 3) integer cell indices, none negative: triangle k covers every cell from ``first[k]``
+    to ``last[k]``. The same lists a loop over triangles and cells builds, made with numpy (that loop was most of the
+    time of a symmetry check on an assembly of many parts).
+    """
+    span = last - first + 1
+    count = span.prod(axis=1)
+    dims = last.max(axis=0) + 1
+    ends = np.cumsum(count)
+    keys, owners, start = [], [], 0
+    while start < len(count):
+        base = ends[start - 1] if start else 0
+        stop = max(int(np.searchsorted(ends, base + CELL_BLOCK, side="right")), start + 1)
+        n = count[start:stop]
+        owner = np.repeat(np.arange(start, stop), n)
+        local = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+        ny, nz = span[owner, 1], span[owner, 2]
+        i = first[owner, 0] + local // (ny * nz)
+        j = first[owner, 1] + (local // nz) % ny
+        k = first[owner, 2] + local % nz
+        keys.append((i * dims[1] + j) * dims[2] + k)
+        owners.append(owner)
+        start = stop
+    key, owner = np.concatenate(keys), np.concatenate(owners)
+    order = np.argsort(key, kind="stable")  # stable: triangles stay ascending within a cell
+    key, owner = key[order], owner[order]
+    at = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
+    i, rest = np.divmod(key[at], dims[1] * dims[2])
+    j, k = np.divmod(rest, dims[2])
+    cells = zip(i.tolist(), j.tolist(), k.tolist(), strict=True)
+    return dict(zip(cells, np.split(owner, at[1:]), strict=True))
 
 
 class SurfaceGrid:
@@ -84,17 +120,9 @@ class SurfaceGrid:
         self.lo = lo
         diag = float(np.linalg.norm(hi - lo))
         self.cell = max(4.0 * tol, diag / 48.0)
-        self.cells: dict[tuple[int, int, int], list[int]] = {}
-        tmin = (self.tri.min(axis=1) - tol - lo) / self.cell
-        tmax = (self.tri.max(axis=1) + tol - lo) / self.cell
-        for k in range(len(self.tri)):
-            i0, j0, k0 = np.floor(tmin[k]).astype(int)
-            i1, j1, k1 = np.floor(tmax[k]).astype(int)
-            for i in range(i0, i1 + 1):
-                for j in range(j0, j1 + 1):
-                    for m in range(k0, k1 + 1):
-                        self.cells.setdefault((i, j, m), []).append(k)
-        self._arr = {key: np.array(v) for key, v in self.cells.items()}
+        first = np.floor((self.tri.min(axis=1) - tol - lo) / self.cell).astype(np.int64)
+        last = np.floor((self.tri.max(axis=1) + tol - lo) / self.cell).astype(np.int64)
+        self._arr = _cell_members(first, last)
 
     def distance_within(self, p: Vec) -> float | None:
         """Distance from *p* to the surface when it is below the tolerance, else None."""
