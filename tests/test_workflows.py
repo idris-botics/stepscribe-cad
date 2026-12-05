@@ -10,7 +10,12 @@ from pathlib import Path
 import yaml
 
 WORKFLOWS = Path(__file__).parent.parent / ".github" / "workflows"
-OURS = ["ci.yml", "release.yml", "audit.yml"]  # cla.yml is the owner's and is not checked here
+OURS = [
+    "ci.yml",
+    "release.yml",
+    "audit.yml",
+    "nightly.yml",
+]  # cla.yml is the owner's and is not checked here
 SHA = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 
 
@@ -57,7 +62,7 @@ def test_a_release_runs_what_ci_runs_and_needs_a_green_ci_run_of_the_commit() ->
 
 def test_every_job_has_a_time_limit() -> None:
     """Long jobs 90 minutes (macOS test jobs 180); the short ones 15 (about 3x the longest observed run, 15 minute floor)."""
-    for name in ("ci.yml", "release.yml", "audit.yml"):
+    for name in OURS:
         for job, spec in _load(name)["jobs"].items():
             numbers = [int(n) for n in re.findall(r"\d+", str(spec["timeout-minutes"]))]
             assert numbers and 15 <= min(numbers) and max(numbers) <= 180, (name, job)

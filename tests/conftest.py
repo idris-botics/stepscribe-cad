@@ -32,14 +32,20 @@ GOLDEN_DIR = ROOT / "golden"
 
 # Property tests (D8): every example builds and analyses a STEP file, so the budget is small and there is no deadline.
 # In CI the examples are derandomized: the same run every time, so a red build is never a lucky draw.
-# A random run for a nightly search: ``pytest --hypothesis-profile=search``.
+# A random run for a nightly search: ``pytest --hypothesis-profile=search``. It says derandomize=False itself, because where
+# ``CI`` is set Hypothesis derandomizes by default, and a profile that leaves it unsaid would repeat the same examples.
 _QUIET = [HealthCheck.too_slow, HealthCheck.function_scoped_fixture]
 settings.register_profile("default", max_examples=6, deadline=None, suppress_health_check=_QUIET)
 settings.register_profile(
     "ci", parent=settings.get_profile("default"), derandomize=True, print_blob=True
 )
 settings.register_profile(
-    "search", max_examples=60, deadline=None, suppress_health_check=_QUIET, print_blob=True
+    "search",
+    max_examples=60,
+    deadline=None,
+    suppress_health_check=_QUIET,
+    print_blob=True,
+    derandomize=False,
 )
 settings.load_profile("ci" if os.environ.get("CI") else "default")
 
