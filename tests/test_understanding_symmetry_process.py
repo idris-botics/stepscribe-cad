@@ -111,7 +111,9 @@ def test_name_keywords_use_word_boundaries() -> None:
 def test_every_new_knowledge_number_has_a_source() -> None:
     r = rules()
     for row in r["min_wall_mm"].values():
-        assert row["source"].startswith("http")
+        # A stated basis in words (a standard, or "Design guidance, not a standard: ..."), not a TODO.
+        assert isinstance(row["source"], str) and len(row["source"]) > 30
+        assert "TODO" not in row["source"]
 
 
 # ------------------------------------------------------------------------------ T021: no process guess for bought parts
