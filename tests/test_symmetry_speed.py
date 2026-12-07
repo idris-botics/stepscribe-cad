@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from stepscribe.geometry import pointdist
 from stepscribe.geometry.pointdist import SurfaceGrid, sample_surface
 
 EXPECTED = Path(__file__).parent / "fixtures" / "expected" / "symmetry.json"
@@ -117,6 +118,37 @@ def _one_by_one(grid: SurfaceGrid, pts: np.ndarray) -> tuple[bool, float]:
             return False, float("inf")
         worst = max(worst, d)
     return True, worst
+
+
+def _cells_by_loop(grid: SurfaceGrid) -> dict[tuple[int, int, int], list[int]]:
+    """How the grid was filled before: one triangle and one cell at a time."""
+    cells: dict[tuple[int, int, int], list[int]] = {}
+    first = np.floor((grid.tri.min(axis=1) - grid.tol - grid.lo) / grid.cell).astype(int)
+    last = np.floor((grid.tri.max(axis=1) + grid.tol - grid.lo) / grid.cell).astype(int)
+    for k in range(len(grid.tri)):
+        for i in range(first[k][0], last[k][0] + 1):
+            for j in range(first[k][1], last[k][1] + 1):
+                for m in range(first[k][2], last[k][2] + 1):
+                    cells.setdefault((i, j, m), []).append(k)
+    return cells
+
+
+@pytest.mark.parametrize("block", [1, 50, 2_000_000])
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_the_grid_holds_what_a_loop_over_triangles_and_cells_holds(
+    seed: int, block: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        pointdist, "CELL_BLOCK", block
+    )  # 1 and 50: many steps, one triangle larger than a step
+    rng = np.random.RandomState(seed)
+    v = rng.uniform(-30.0, 30.0, (60, 3))
+    v[:20] *= 0.05  # small triangles beside large ones
+    t = rng.randint(0, len(v), (90, 3))
+    grid = SurfaceGrid(v, t, 0.4)
+    want = _cells_by_loop(grid)
+    assert grid._arr.keys() == want.keys()
+    assert all(grid._arr[key].tolist() == members for key, members in want.items())
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3, 4, 5])

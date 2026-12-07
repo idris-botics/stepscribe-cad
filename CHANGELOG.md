@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Assemblies of many parts are analysed faster.** The grid behind the symmetry check was filled one triangle and one cell at a time; it is now filled with numpy. On a generated file of 100 different spheres the analysis took 142 s where it took 165 s, and `report.json` came out byte for byte the same.
+
 - **The MCP server no longer dies on macOS when a tool draws.** `render_view` and `get_questions` ended the whole server there, also in 2.1.0: macOS draws only on a program's main thread, and the tools run on worker threads. On macOS the server now runs beside the main thread, which stays free to draw, so it keeps answering while a picture is made. Drawing from a side thread of your own program on macOS is now reported as "cannot draw" instead of ending the process.
 - **Parts with hundreds of holes in one face get fewer part workers.** Such a part needs far more memory than its face count says (995 MB measured at 900 holes, against an estimate of 381 MB), so several workers could run a computer out of memory. The estimate now counts the holes of the busiest face above 200. Parts below that, and every result, are unchanged.
 - **Drawing images on macOS no longer keeps their memory.** Every picture was drawn in a new off-screen window, and on macOS its buffers stayed after it was closed: about 37 MB for each 1600 x 1200 drawing (measured on a GitHub macOS runner), so a long export, or a server that stays up, grew without limit. The macOS test process reached 38 GB and then froze while starting a helper program. On macOS all drawings now use one window, resized for each; Linux and Windows draw as before.
