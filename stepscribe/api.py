@@ -31,7 +31,7 @@ from stepscribe.features.holes import assemble_bores
 from stepscribe.geometry.occ_utils import most_inner_loops, unique_subshapes
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.ids import id_key
-from stepscribe.io.step_apply import step_data
+from stepscribe.io.step_apply import step_data, unattached_warning
 from stepscribe.io.step_reader import StepModel, StepReadError, read_step
 from stepscribe.models.schema import SCHEMA_VERSION, Meta, Part, Report, SourceFile
 from stepscribe.progress import Tracker
@@ -342,10 +342,15 @@ def analyze_full(
             [d for d in model.dimensions if d.owner_key == key],
             model.original_unit,
             opts,
+            [t for t in model.tolerances if t.owner_key == key],
+            [d for d in model.datums if d.owner_key == key],
         )
         ap = AnalyzedPart(part, geom)
         parts.append(ap)
         proto_parts.setdefault(key, []).append(ap)
+    lost = unattached_warning(model.tolerances, model.datums)
+    if lost:
+        warnings.append(lost)
     assign_part_ids([ap.part for ap in parts])
     assign_uids([ap.part for ap in parts])  # after the IDs: a uid does not depend on them
     parts.sort(key=lambda ap: id_key(ap.part.id))

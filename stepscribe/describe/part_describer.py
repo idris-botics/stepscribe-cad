@@ -99,6 +99,28 @@ def step_lines(part: Part) -> list[str]:
         elif x.note:
             line += f" ({x.note})"
         out.append(line + ".")
+    for x_datum in d.datums:
+        out.append(f"From the STEP file: datum `{x_datum.name}` on {', '.join(x_datum.face_ids)}.")
+    for t in d.tolerances:
+        zone = {"diameter": "diameter ", "spherical_diameter": "spherical diameter "}.get(
+            t.zone, ""
+        )
+        line = f"From the STEP file: {t.kind.replace('_', ' ')} tolerance {t.id} on {', '.join(t.face_ids)}, {zone}{_n(t.value_mm)} mm"
+        if t.material_condition:
+            line += f" at {t.material_condition} material condition"
+        if t.max_value_mm is not None:
+            line += f", at most {_n(t.max_value_mm)} mm"
+        if t.modifiers:
+            line += f", modifiers: {', '.join(x.replace('_', ' ') for x in t.modifiers)}"
+        if t.datums:
+            line += f", to datum {', '.join(f'`{x}`' for x in t.datums)}"
+        if t.note:
+            line += f" ({t.note})"
+        out.append(line + ".")
+    if d.tolerances:
+        out.append(
+            "From the STEP file: the geometric tolerances above are repeated as stated; the model's geometry is nominal, so none of them is checked."
+        )
     return out
 
 

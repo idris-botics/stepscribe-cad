@@ -29,13 +29,16 @@ from OCP.XCAFDoc import (
 )
 
 from stepscribe.io.step_meta import (
+    RawDatum,
     RawDimension,
+    RawTolerance,
     StepMeta,
     layer_names,
+    over_limit_warning,
     read_description,
     read_dimensions,
     read_material,
-    unread_pmi_warning,
+    read_tolerances,
 )
 from stepscribe.io.step_text import non_utf8_warning
 from stepscribe.text_safety import clean_name
@@ -96,6 +99,8 @@ class StepModel:
     warnings: list[str] = field(default_factory=list)
     sources: list[SourceRec] = field(default_factory=list)  # empty for a single file
     dimensions: list[RawDimension] = field(default_factory=list)  # PMI of the whole file
+    tolerances: list[RawTolerance] = field(default_factory=list)  # geometric tolerances, likewise
+    datums: list[RawDatum] = field(default_factory=list)
 
 
 _UNIT_PREFIX = {
@@ -392,9 +397,14 @@ def read_step(path: str | Path) -> StepModel:
     model.dimensions, unreadable = read_dimensions(doc.Main())
     if unreadable:
         model.warnings.append(f"{unreadable} dimension(s) in the file could not be read")
-    unread = unread_pmi_warning(doc.Main())
-    if unread:
-        model.warnings.append(unread)
+    model.tolerances, model.datums, unreadable = read_tolerances(doc.Main())
+    if unreadable:
+        model.warnings.append(
+            f"{unreadable} geometric tolerance(s) or datum(s) in the file could not be read"
+        )
+    beyond = over_limit_warning(doc.Main())
+    if beyond:
+        model.warnings.append(beyond)
     text_warning = non_utf8_warning(p)
     if text_warning:
         model.warnings.append(text_warning)

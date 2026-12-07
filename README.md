@@ -146,7 +146,7 @@ Tools: `start_analysis`, `get_job_status`, `export_pack` (for big assemblies tha
 
 **Images: three sets.** `--images basic` (the default on the command line), `standard` (adds a hole map, three views, weak spots, ...) or `full`. The web page uses `standard`. Images carry IDs only, never part names. More images take longer on big files. See [docs/images.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/images.md).
 
-**Data the STEP file carries.** Product descriptions, colours, materials, presentation layers and dimensions with tolerances that the file states are read and shown as "From the STEP file"; where a file states none of it, nothing is invented. See [docs/step_data.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/step_data.md).
+**Data the STEP file carries.** Product descriptions, colours, materials, presentation layers, dimensions with tolerances, geometric tolerances and datums that the file states are read and shown as "From the STEP file"; where a file states none of it, nothing is invented. See [docs/step_data.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/step_data.md).
 
 **Load estimates (estimates only).** For a robot with known joints the pack includes the principal inertia of each part, link and the whole assembly, and a *static holding torque* per joint: gravity only, at the pose of the file, with an optional payload. It is not dynamic and not a motor selection. Mass and inertia are estimated from CAD volume and the material or density named for each part; they are not measured values. See [docs/mass_distribution.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/mass_distribution.md).
 

@@ -20,6 +20,8 @@ the status line above agree.
   which way it faces.
 - `AssemblyInfo.mates`: which feature of one part meets a feature of another, and the gap (a `Mate`).
 - `AssemblyInfo.joins`: how a cover goes onto a base (a `PartJoin`: direction, reach, gaps, fit word).
+- `StepData.tolerances` and `StepData.datums`: the geometric tolerances (`PmiTolerance`) and datums (`PmiDatum`) the
+  STEP file states for a part, tied to face IDs. Left out for a part without them.
 - `Part.inside`: the inside of a housing (open side, inner size, depth, free volume, floor, walls; `InsideFacts`).
 - In `understanding.symmetry.rotational` entries (an open dictionary): `continuous` when every fold passed, `at_least` when the
   search for a fold ran out; the numbers are unchanged.
