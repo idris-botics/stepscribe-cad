@@ -6,5 +6,5 @@ screws:
     diameter_mm: 8.0
     pitch_mm: 2.0
     common_leads_mm: [2.0, 4.0, 8.0]   # 1, 2 and 4 starts x 2 mm pitch
-    source: "https://3dprintingcanada.com/products/300mm-lead-screw-8mm-diameter (T8: 8 mm diameter, 2 mm pitch; 2-start = 4 mm lead, 4-start = 8 mm lead)"
+    source: "T8 trapezoidal thread: 8 mm diameter, 2 mm pitch; the lead is the pitch times the number of starts (2 starts = 4 mm, 4 starts = 8 mm)"
 default_lead_confidence: 0.4   # when the lead cannot be read from the name
