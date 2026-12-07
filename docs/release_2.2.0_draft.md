@@ -34,6 +34,11 @@ Measured by exporting the 76 generated test models and one real assembly with 2.
 | Sections: Dimensions, Mating features, Inside, Assembly order, centre of volume (when the mass is not known) | pack Markdown |
 | Commands `diff`, `verify`; options `--include`, `--no-cache` | command line |
 
+### Convex collision pieces, only when asked
+
+`--meshes --collision decompose` (optional extra `stepscribe-cad[collision]`) writes several collision STL files and
+`<collision>` elements per link. Without the option `robot.urdf` and `meshes/` are as before.
+
 ### Images where there were none
 Where VTK cannot draw (no usable OpenGL), packs now have images, drawn by the built-in software renderer; the read-me
 says so. `STEPSCRIBE_RENDERER=vtk` gives the old behaviour.

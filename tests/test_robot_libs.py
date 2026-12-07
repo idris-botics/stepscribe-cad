@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import xml.etree.ElementTree as ET  # noqa: S405 - a file this test wrote itself
 from pathlib import Path
@@ -153,6 +154,25 @@ def test_a_hostile_link_name_in_a_mujoco_message_is_a_label(tmp_path: Path) -> N
     path.write_text(two_links(name=name, mass=0.0), "utf-8")
     messages = " ".join(f.message for f in mujoco_readiness(path))
     assert "<" not in messages and ">" not in messages and len(messages) < 1000
+
+
+@needs_mujoco
+def test_mujoco_loads_every_collision_piece_of_a_decomposed_arm(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """--collision decompose: the engine the pieces are for takes them all, and the kinematics agree."""
+    pytest.importorskip("coacd")  # in the dev extra, so this runs wherever the robot job does
+    analysis = analyze_full(step_files["arm_6_axis"], AnalyzeOptions(no_timestamp=True))
+    pack = write_pack(analysis, tmp_path, meshes=True, mesh_collision="decompose")
+    urdf_path = pack / "robot.urdf"
+    findings = mujoco_readiness(urdf_path)
+    assert findings[0].code == "R100", findings[0].message
+    pieces = len(list((pack / "meshes").glob("*_collision*.stl")))
+    links = len(parse_urdf(urdf_path.read_text("utf-8")).links)
+    assert pieces > links  # the arm has parts that are not convex
+    mujoco = importlib.import_module("mujoco")
+    model = mujoco.MjModel.from_xml_path(str(urdf_path))
+    assert sum(1 for g in range(model.ngeom) if model.geom_contype[g]) == pieces
+    result = cross_check(parse_urdf(urdf_path.read_text("utf-8")), urdf_path, MujocoBackend())
+    assert result.status == "passed", result.findings
 
 
 # ------------------------------------------------------------------ yourdfpy (installed by the user)

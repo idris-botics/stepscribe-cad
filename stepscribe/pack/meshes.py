@@ -14,6 +14,9 @@ collision mesh is the convex hull of the link (numpy only), which is closed by c
 header and meshes/README.md say which links use it. Each part is meshed on a private copy of its
 shape in one thread, so the same input gives the same bytes on every run.
 
+With ``collision="decompose"`` a link gets several convex collision pieces instead, each in its own
+file (stepscribe.pack.decompose).
+
 A visual mesh that is not closed is reported, never hidden: when a body's source solid is not valid
 and closed the note says so, otherwise it says the tessellation left the mesh open.
 """
@@ -41,8 +44,10 @@ from stepscribe.text_safety import clean_name
 
 if TYPE_CHECKING:
     from stepscribe.api import Analysis
+    from stepscribe.pack.decompose import Decomposer
 
 DEFAULT_MAX_TRIANGLES = limits.LINK_MESH_MAX_TRIANGLES  # collision mesh of one link
+COLLISION_MODES = ("single", "decompose")  # --collision
 MIN_TRIANGLES = 12  # a box: the smallest mesh the cap can ask for
 MM = 1e-3
 # (deflection as a share of the link's diagonal, angular deflection in rad), finest first
@@ -88,10 +93,16 @@ class LinkMeshes:
     collision_triangles: int
     visual_bytes: int = 0
     collision_bytes: int = 0
-    collision_kind: str = "mesh"  # "mesh" (a tessellation) or "hull" (convex hull of the link)
+    collision_kind: str = "mesh"  # "mesh" (a tessellation), "hull" (of the link) or "pieces"
     visual_health: MeshHealth | None = None
     collision_health: MeshHealth | None = None
     notes: list[str] = field(default_factory=list)
+    # every collision file of a decomposed link (``collision`` is the first of them)
+    pieces: tuple[str, ...] = ()
+
+    @property
+    def collision_files(self) -> tuple[str, ...]:
+        return self.pieces or (self.collision,)
 
 
 @dataclass
@@ -116,6 +127,8 @@ class LinkResult:
     collision_health: MeshHealth
     collision_kind: str
     notes: list[str]
+    # the pieces of a decomposed link (``collision`` holds all of them as one mesh)
+    pieces: list[Mesh] = field(default_factory=list)
 
 
 def file_stem(text: str, used: set[str]) -> str:
@@ -374,8 +387,12 @@ def make_link_meshes(
     origin_mm: np.ndarray,
     cap: int = DEFAULT_MAX_TRIANGLES,
     visual_cap: int | None = None,
+    decomposer: Decomposer | None = None,
 ) -> LinkResult | None:
-    """Visual and collision meshes of the bodies of one link, or None when nothing could be meshed."""
+    """Visual and collision meshes of the bodies of one link, or None when nothing could be meshed.
+
+    With a *decomposer* the collision geometry is several convex pieces; a link it finds nothing solid
+    in gets the single collision mesh it would get without."""
     cap = max(MIN_TRIANGLES, int(cap))
     mesher = _Mesher(bodies, origin_mm)
     shells = mesher.shells(_per_part, config.MESH_ANGULAR_DEFLECTION)
@@ -409,6 +426,14 @@ def make_link_meshes(
             f"visual mesh not closed {why}: {h.open_edges} open, "
             f"{h.non_manifold_edges} non-manifold, {h.flipped_edges} flipped edges"
         )
+    if decomposer is not None:
+        cut = decomposer.link(bodies, origin_mm, cap)
+        if cut is not None:
+            health = mesh_health(cut.meshes)
+            return LinkResult(
+                visual, _merge(cut.meshes), visual_health, health, "pieces", notes + cut.notes,
+                cut.meshes,
+            )  # fmt: skip
     collision: Mesh | None = None
     collision_health: MeshHealth | None = None
     for rel, angular in COARSE_STEPS:
@@ -438,6 +463,21 @@ def _kb(n: int) -> str:
     return f"{n / 1000:.0f} kB"
 
 
+def _collision_text(files: dict[str, LinkMeshes], cap: int) -> list[str]:
+    if any(m.collision_kind == "pieces" for m in files.values()):
+        return [
+            f"Collision meshes: several convex pieces per link (--collision decompose), within {cap}",
+            "triangles per link, one file per piece, each referenced by its own collision element in",
+            "robot.urdf. The pieces follow the parts more closely than one hull and are still",
+            "approximations: they can fill small hollows and bores, and curved faces are flattened.",
+        ]
+    return [
+        f"Collision meshes: a coarser tessellation within {cap} triangles per link that is closed and",
+        "consistently oriented; where none exists the collision mesh is the convex hull of the link,",
+        "which is larger than a concave link (it fills hollows and gaps): use it for rough checks only.",
+    ]
+
+
 def readme_text(
     robot: dict[str, Any], files: dict[str, LinkMeshes], cap: int, visual_cap: int | None
 ) -> str:
@@ -449,9 +489,7 @@ def readme_text(
         "of the joint that carries the link, parallel to the file's axes). Mesh position plus link frame",
         "is the world position at the zero pose stored in the file.",
         "",
-        f"Collision meshes: a coarser tessellation within {cap} triangles per link that is closed and",
-        "consistently oriented; where none exists the collision mesh is the convex hull of the link,",
-        "which is larger than a concave link (it fills hollows and gaps): use it for rough checks only.",
+        *_collision_text(files, cap),
         "Visual meshes: " + (f"capped at {visual_cap} triangles." if visual_cap else "not capped."),
         "To make a link lighter, point its visual element in robot.urdf at its collision file.",
         "",
@@ -461,7 +499,10 @@ def readme_text(
     for link in robot["links"]:
         m = files.get(link["id"])
         if m is not None:
-            kind = "convex hull" if m.collision_kind == "hull" else "tessellation"
+            if m.collision_kind == "pieces":
+                kind = f"{len(m.pieces)} convex piece(s)"
+            else:
+                kind = "convex hull" if m.collision_kind == "hull" else "tessellation"
             lines.append(
                 f"| {link['id']} | {m.visual_triangles} | {_kb(m.visual_bytes)} | "
                 f"{m.collision_triangles} | {_kb(m.collision_bytes)} | {kind} |"
@@ -478,9 +519,15 @@ def write_link_meshes(
     folder: Path,
     max_triangles: int = DEFAULT_MAX_TRIANGLES,
     visual_max_triangles: int | None = None,
+    collision: str = "single",
 ) -> dict[str, LinkMeshes]:
-    """Write ``meshes/`` for every link that has geometry; return the files by link ID."""
+    """Write ``meshes/`` for every link that has geometry; return the files by link ID.
+
+    *collision* is one of COLLISION_MODES; "decompose" needs CoACD (ValueError without it)."""
     from stepscribe.assembly import build_instances
+
+    if collision not in COLLISION_MODES:
+        raise ValueError(f"collision must be one of {', '.join(COLLISION_MODES)}")
 
     cap = max(MIN_TRIANGLES, int(max_triangles))
     frames = link_frames(robot)
@@ -488,8 +535,8 @@ def write_link_meshes(
     out: dict[str, LinkMeshes] = {}
     used: set[str] = set()
     mesh_dir = folder / "meshes"
-    for link_id, ids in link_instances(robot).items():
-        bodies = [
+    links = {
+        link_id: [
             LinkBody(
                 i,
                 placed[i].ap.part.id,
@@ -502,21 +549,37 @@ def write_link_meshes(
             for i in ids
             if i in placed
         ]
-        res = make_link_meshes(bodies, frames[link_id], cap, visual_max_triangles)
+        for link_id, ids in link_instances(robot).items()
+    }
+    decomposer = None
+    if collision == "decompose":
+        from stepscribe.pack.decompose import Decomposer
+
+        decomposer = Decomposer([b for bodies in links.values() for b in bodies])
+    for link_id, bodies in links.items():
+        res = make_link_meshes(bodies, frames[link_id], cap, visual_max_triangles, decomposer)
         if res is None:
             continue
         stem = file_stem(link_id, used)
         mesh_dir.mkdir(exist_ok=True)
-        rows = {}
-        for kind, (v, t) in (("visual", res.visual), ("collision", res.collision)):
-            rel = f"meshes/{stem}_{kind}.stl"
-            data = stl_bytes(v, t)
+
+        def put(rel: str, mesh: Mesh) -> tuple[str, int, int]:
+            data = stl_bytes(*mesh)
             (folder / rel).write_bytes(data)
-            rows[kind] = (rel, len(t), len(data))
-        (vrel, vn, vsize), (crel, cn, csize) = rows["visual"], rows["collision"]
+            return rel, len(mesh[1]), len(data)
+
+        vrel, vn, vsize = put(f"meshes/{stem}_visual.stl", res.visual)
+        if len(res.pieces) > 1:
+            written = [
+                put(f"meshes/{stem}_collision_{n:02d}.stl", piece)
+                for n, piece in enumerate(res.pieces, 1)
+            ]
+        else:
+            written = [put(f"meshes/{stem}_collision.stl", res.collision)]
         out[link_id] = LinkMeshes(
-            vrel, crel, vn, cn, vsize, csize, res.collision_kind,
-            res.visual_health, res.collision_health, res.notes,
+            vrel, written[0][0], vn, sum(w[1] for w in written), vsize, sum(w[2] for w in written),
+            res.collision_kind, res.visual_health, res.collision_health, res.notes,
+            tuple(w[0] for w in written) if res.collision_kind == "pieces" else (),
         )  # fmt: skip
     if out:
         (mesh_dir / "README.md").write_text(
