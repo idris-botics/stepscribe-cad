@@ -251,6 +251,7 @@ def test_shutdown_leaves_no_worker_processes(ui: Ui, step_files: dict[str, Path]
 def test_the_page_says_when_images_cannot_be_drawn(ui: Ui, monkeypatch: pytest.MonkeyPatch) -> None:
     from stepscribe import doctor
 
+    monkeypatch.setenv("STEPSCRIBE_RENDERER", "vtk")  # else the software renderer draws
     monkeypatch.setattr(doctor, "rendering_ok", lambda: False)
     ui.app.environment_cache = None
     env = ui.call("GET", "/api/environment")

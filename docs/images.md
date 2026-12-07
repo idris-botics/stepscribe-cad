@@ -9,6 +9,12 @@
 | `standard` | basic, plus the types below that are marked standard |
 | `full` | standard, plus the types marked full |
 
+## What draws them
+
+VTK draws the images, off-screen, with the computer's OpenGL. Where VTK cannot draw (a virtual machine without a graphics driver, a server without a display), stepscribe's own software renderer draws them instead, and the pack's read-me says so. `STEPSCRIBE_RENDERER` chooses: `auto` (that rule, the default), `vtk` (images only from VTK; none where it cannot draw) or `numpy` (always the software renderer).
+
+The software renderer needs no graphics driver, no display and no particular thread. It shades each triangle flat with the same lights and draws the same black edges, and places the same labels; edges can fall on a neighbouring pixel, and it is slower on parts with many long thin triangles (a plate with 600 holes: 0.9 s against 0.2 s per image, measured on Windows). Equal triangles and camera give equal pixels on every platform; a test holds a frozen picture. Analyses on different platforms can differ in the last digits of the triangles, so whole packs are not promised to match byte for byte.
+
 ## Which set to use
 
 | Use | Set | Why |

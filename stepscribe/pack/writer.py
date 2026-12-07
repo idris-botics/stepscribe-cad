@@ -234,6 +234,12 @@ def _append_checks_block(report: Report, folder: Path) -> None:
         return
 
 
+def _software_drawn() -> bool:
+    from stepscribe.render.raster import active_renderer
+
+    return active_renderer() == "numpy"
+
+
 def _unconnected_groups(report: Report) -> list[str]:
     """Rigid groups of a robot that no joint reaches (left out of robot.urdf, listed in robot.json)."""
     from stepscribe.pack.robot import build_robot, unconnected_group_ids
@@ -334,6 +340,7 @@ def write_pack_build(
             up=up,
             front=front,
             has_images=bool(images_written),
+            software_drawn=bool(images_written) and _software_drawn(),
             image_set=image_set if images and is_extra_set(image_set) else None,
             sources=report.sources,
             frame_hedge=frame_hedge(report.warnings),
