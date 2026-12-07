@@ -30,6 +30,8 @@ COPRIME_FOLD = (
 )  # 23: if the part is also unchanged by 1/23 of a turn, every fold passes
 EIGEN_TOL = 0.005  # relative: "equal" principal moments
 DEDUPE_COS = math.cos(math.radians(1.0))
+SIGN_TIE = 1e-3  # components of a direction this close in size count as equally large
+ZERO = 1e-12  # a component of a unit vector below this is noise
 
 
 def _v3(v: Vec) -> Vec3:
@@ -87,6 +89,22 @@ def _unique_dirs(dirs: list[Vec]) -> list[Vec]:
     return out
 
 
+def canonical_direction(v: Vec) -> Vec:
+    """One way to write a plane normal or an axis, whose sign says nothing.
+
+    The largest component is positive (the first of equally large ones) and noise is exactly 0. The linear algebra
+    library of a platform may return either sign, so without this the same part gave different reports.
+    """
+    v = np.where(np.abs(v) < ZERO, 0.0, v)
+    first = int(np.argmax(np.abs(v) >= np.abs(v).max() - SIGN_TIE))
+    return np.asarray(-v if v[first] < 0 else v) + 0.0  # + 0.0: never "-0.0"
+
+
+def _order_key(direction: dict[str, float]) -> tuple[float, float, float]:
+    """The place of a canonical direction in a list: by its components, so Z comes before Y and Y before X."""
+    return round(direction["x"], 3), round(direction["y"], 3), round(direction["z"], 3)
+
+
 def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> SymmetryInfo:
     """Mirror planes and rotational symmetry of a single part."""
     st = SymmetryTester(geom)
@@ -94,7 +112,7 @@ def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> Symmetry
         return SymmetryInfo(description="symmetry not checked (mesh too large or empty)")
     cands = [st.axes[:, i] for i in range(3)] + list(obb_axes or [])
     planes: list[dict[str, object]] = []
-    for n in _unique_dirs(cands):
+    for n in map(canonical_direction, _unique_dirs(cands)):
         ok, dev = st.mirror_ok(st.centroid, n)
         if ok:
             planes.append(
@@ -105,7 +123,9 @@ def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> Symmetry
                 }
             )
     rots: list[dict[str, object]] = []
-    for ax in _unique_dirs([st.axes[:, k] for k in range(3)] + list(obb_axes or [])):
+    for ax in map(
+        canonical_direction, _unique_dirs([st.axes[:, k] for k in range(3)] + list(obb_axes or []))
+    ):
         others = [float(v) for v in st.moments]
         # test fold 2 always; folds >= 3 need two equal moments about perpendicular axes
         eq = _two_equal(others)
@@ -130,7 +150,8 @@ def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> Symmetry
             elif best >= MAX_FOLD // 2:
                 rot["at_least"] = True
             rots.append(rot)
-    rots.sort(key=lambda r: (-int(r["fold"]), str(r["axis"])))  # type: ignore[call-overload]
+    planes.sort(key=lambda p: _order_key(p["normal"]))  # type: ignore[arg-type]
+    rots.sort(key=lambda r: (-int(r["fold"]), _order_key(r["axis"]["direction"])))  # type: ignore[call-overload,index]
     return SymmetryInfo(mirror_planes=planes, rotational=rots, description=_describe(planes, rots))
 
 

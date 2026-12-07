@@ -17,11 +17,11 @@ The difference seen between machines, for a mirror-plane normal of the body of r
 made on Windows: **about 5e-6** on a Windows CI runner and **6.3e-4** on Ubuntu (the same value in `max_dev_mm` moved
 by 2e-4).
 
-On macOS (Apple silicon runners, Python 3.11 to 3.14, all four alike) the six fixtures of
-`tests/test_symmetry_speed.py` gave the same text, counts and folds, but for some parts of two of them (a pin, a plate
-and two pulleys) **mirror-plane normals and axis directions came with the other sign or in another order**. Both name the
-same planes and axes. A reader of `report.json` must not rely on the sign of a normal or on the place of a plane in the
-list. The macOS values are frozen in `tests/fixtures/expected/symmetry_macos.json`.
+**Sign and order.** A plane normal or an axis direction has no sign of its own, and each linear-algebra library returns
+its own: macOS gave some of them the other sign, or in another order, than Windows and Linux. stepscribe now writes each
+one way, with the largest component positive (the first of equally large ones) and noise as 0, and lists planes and axes
+by their components. The six fixtures of `tests/test_symmetry_speed.py` are held to one frozen record on every platform.
+This does not help where the eigenvectors themselves differ by an angle, as measured below.
 
 ## What was measured
 `scripts/perturb_check.py` writes each pack twice, once as is and once with every eigenvector of a (nearly) degenerate
