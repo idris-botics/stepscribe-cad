@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from build123d import (
+    Axis,
     Box,
     Compound,
     Cone,
@@ -202,6 +203,86 @@ def multi_solid() -> Shape:
     return Compound([Box(10, 10, 10), Pos(30, 0, 0) * Box(5, 5, 5)])
 
 
+def open_edge_hole() -> Shape:
+    """A bore whose centre is 1 mm inside the side (radius 3): it breaks through the edge."""
+    return Box(40, 40, 6) - Pos(19, 0, 0) * Cylinder(3, 10)
+
+
+def near_edge_hole() -> Shape:
+    """The same bore 2 mm from the side: closed, edge distance 2.0."""
+    return Box(40, 40, 6) - Pos(15, 0, 0) * Cylinder(3, 10)
+
+
+def cross_drilled_block() -> Shape:
+    """Two bores that meet inside a block: every wall stays closed round each of them."""
+    return Box(30, 30, 30) - Cylinder(3, 40) - Rot(0, 90, 0) * Cylinder(2, 40)
+
+
+def feature_notes_block() -> Shape:
+    """A 40 x 30 x 20 block with one feature of each kind that T043 names.
+
+    - a 0.5 wide, 1 deep groove up the whole +X wall (opens toward +Z and -Z),
+    - a short blind groove 0.5 x 10 x 1 in the same wall,
+    - a 10 x 10 pocket 2 deep in the top face,
+    - a V notch in the -Y edge of the top face.
+    """
+    block = Box(40, 30, 20)
+    block -= Pos(20, 8, 0) * Box(2, 0.5, 20)
+    block -= Pos(19.5, -8, 0) * Box(1, 0.5, 10)
+    block -= Pos(-8, 0, 9) * Box(10, 10, 2.0001)
+    block -= Pos(8, -15, 10) * Box(3, 3, 3).rotate(Axis.Y, 45)
+    return block
+
+
+def feature_notes_plate() -> Shape:
+    """A 40 x 30 x 3 plate with a 2 x 30 through slot (it splits the plate: use a shorter one)."""
+    return Box(40, 30, 3) - Box(30, 2, 3)
+
+
+def feature_notes_step() -> Shape:
+    """A pocket 2 deep with a smaller pocket 1.5 deeper in its floor: one stepped cut-out."""
+    return Box(40, 30, 20) - Pos(0, 0, 9) * Box(10, 10, 2.0001) - Pos(0, 0, 7.5) * Box(4, 4, 2)
+
+
+def dimension_block() -> Shape:
+    """A 50 x 30 x 12 block (centred on the origin: z from -6 to 6) with known levels and features.
+
+    - the top at z = 6 and, over x < 0, a step down to z = 2,
+    - a 10 x 8 pocket 2 deep in the high part (floor at z = 4),
+    - two Ø4 through holes at (15, +-8) and a Ø3 blind hole 5 deep in the step (floor at z = -3),
+    - a 1 mm wide, 1 mm deep groove up the +X side.
+    """
+    block = Box(50, 30, 12)
+    block -= Pos(-12.5, 0, 4) * Box(25, 30, 4.0001)  # the step: x in [-25, 0], top at z = 2
+    block -= Pos(12, 0, 5) * Box(10, 8, 2.0001)  # pocket in the high part, floor at z = 4
+    for y in (-8, 8):
+        block -= Pos(15, y, 0) * Cylinder(2, 20)
+    block -= Pos(-15, 0, -0.5) * Cylinder(1.5, 5.0001)  # blind from the step, 5 deep
+    block -= Pos(25, 0, 0) * Box(2, 1, 12.0001)
+    return block
+
+
+def section_block() -> Shape:
+    """A 40 x 30 x 20 block (centred on the origin: z from -10 to 10) whose section changes at known heights.
+
+    - a 2 mm step: above z = -5 the +X side is cut back from x = 20 to x = 18,
+    - a 1 mm tall groove (z from 0 to 1), 2 mm deep, along the whole +Y side wall,
+    - a V notch (a 45 degree edge) along the -Y top edge, 1.41 mm deep (it starts at z = 8.59).
+    """
+    block = Box(40, 30, 20)
+    block -= Pos(19, 0, 2.5) * Box(2, 30.0001, 15.0001)
+    block -= Pos(0, 14, 0.5) * Box(40.0001, 2.0001, 1)
+    block -= Pos(0, -15, 10) * Rot(45, 0, 0) * Box(40.0001, 2, 2)
+    return block
+
+
+def tiny_on_base() -> Shape:
+    """A 60 x 40 x 17 base with a 6 x 5 x 1.5 block (0.1 % of the volume) and a 16 x 16 x 3 block (1.9 %)."""
+    return Compound(
+        [Box(60, 40, 17), Pos(0, 0, 9.25) * Box(6, 5, 1.5), Pos(20, 0, 10) * Box(16, 16, 3)]
+    )
+
+
 FIXTURES: dict[str, Callable[[], Shape]] = {
     "cube_10": cube_10,
     "plate_4xM3": plate_4xm3,
@@ -226,6 +307,15 @@ FIXTURES: dict[str, Callable[[], Shape]] = {
     "nut_m3": nut_m3,
     "screw_m3x10": screw_m3x10,
     "multi_solid": multi_solid,
+    "open_edge_hole": open_edge_hole,
+    "near_edge_hole": near_edge_hole,
+    "cross_drilled_block": cross_drilled_block,
+    "feature_notes_block": feature_notes_block,
+    "feature_notes_plate": feature_notes_plate,
+    "feature_notes_step": feature_notes_step,
+    "dimension_block": dimension_block,
+    "section_block": section_block,
+    "tiny_on_base": tiny_on_base,
 }
 
 

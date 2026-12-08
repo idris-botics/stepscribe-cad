@@ -21,6 +21,33 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LICENSE_ID = "AGPL-3.0-only"
 
+# What a source distribution may hold at its top level: the tracked project files plus PKG-INFO that
+# the build adds. Private notes hidden through .git/info/exclude (not .gitignore) are not on this list.
+SDIST_TOP_LEVEL = (
+    ".claude-plugin",
+    ".gitattributes",
+    ".github",
+    ".gitignore",
+    "CHANGELOG.md",
+    "CLA.md",
+    "COMMERCIAL.md",
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "PKG-INFO",
+    "README.md",
+    "TRADEMARKS.md",
+    "docs",
+    "examples",
+    "plugins",
+    "pyproject.toml",
+    "schema",
+    "scripts",
+    "skills",
+    "stepscribe",
+    "tests",
+)
+SDIST_MAX_MB = 20
+
 
 def package_version() -> str:
     text = (ROOT / "stepscribe" / "__init__.py").read_text(encoding="utf-8")
@@ -67,6 +94,23 @@ def check_license_metadata() -> list[str]:
     return problems
 
 
+def sdist_problems(sdist: Path) -> list[str]:
+    """The sdist has a LICENSE, nothing outside SDIST_TOP_LEVEL, and stays under SDIST_MAX_MB."""
+    problems: list[str] = []
+    with tarfile.open(sdist) as tf:
+        names = tf.getnames()
+    if not any(n.endswith("/LICENSE") for n in names):
+        problems.append(f"{sdist.name} has no LICENSE")
+    tops = {n.split("/")[1] for n in names if "/" in n}
+    extra = sorted(tops - set(SDIST_TOP_LEVEL))
+    if extra:
+        problems.append(f"{sdist.name} has entries outside the allow-list: {', '.join(extra)}")
+    size_mb = sdist.stat().st_size / (1024 * 1024)
+    if size_mb > SDIST_MAX_MB:
+        problems.append(f"{sdist.name} is {size_mb:.1f} MB; the limit is {SDIST_MAX_MB} MB")
+    return problems
+
+
 def check_dist(dist: Path) -> list[str]:
     """Wheel and sdist carry the license; the skill zip carries SKILL.md and LICENSE."""
     problems: list[str] = []
@@ -87,9 +131,7 @@ def check_dist(dist: Path) -> list[str]:
     if not sdists:
         problems.append("no sdist in " + str(dist))
     for s in sdists:
-        with tarfile.open(s) as tf:
-            if not any(m.name.endswith("/LICENSE") for m in tf.getmembers()):
-                problems.append(f"{s.name} has no LICENSE")
+        problems += sdist_problems(s)
     if not skill.is_file():
         problems.append("no stepscribe-skill.zip in " + str(dist))
     else:

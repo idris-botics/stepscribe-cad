@@ -127,6 +127,13 @@ RENDER_TESTS = {
     "test_the_image_set_decides_which_images_the_page_lists[basic-False]",
     "test_the_image_set_decides_which_images_the_page_lists[standard-True]",
     "test_interview_over_http",
+    "test_detail_view_scale_is_fixed_by_the_feature",
+    "test_detail_view_marks_scale_and_dimensions",
+    "test_detail_views_are_capped_and_listed",
+    "test_detail_view_is_deterministic",
+    "test_only_the_chosen_groups_are_written",
+    "test_dimensions_gives_the_drawing_and_the_text",
+    "test_the_cut_sheet_is_drawn_and_captioned",
 }
 
 

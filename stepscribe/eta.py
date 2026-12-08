@@ -216,7 +216,8 @@ def estimate(
     if run.plan_t is None or run.stage == "reading" or not run.total_faces:
         return Estimate("estimating", run.stage, None, None, "estimating...", 0.0)
     stage = run.stage
-    images_key = f"images:{image_set if image_set in ('basic', 'standard', 'full') else 'none'}"
+    known = image_set in ("basic", "standard", "full")
+    images_key = f"images:{image_set if known else 'standard' if image_set.startswith('custom:') else 'none'}"
     t0 = run.plan_t
     p_low, p_mid, p_high = _parts_remaining(run, now)
     cpu_total = (

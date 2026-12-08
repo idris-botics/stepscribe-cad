@@ -29,6 +29,13 @@ CONFLICT_GEOMETRY_CONF = 0.5  # the geometry's own favourite must be at least th
 CONFLICT_ANSWER_CONF = 0.1  # ...and the designer's choice at most this likely
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 
+# The stored value of a choice question that the designer answered in their own words. The words
+# are kept in the answer's note; no stage reads them as a choice (a typed sentence is never a role,
+# a material or a joint).
+OTHER = "designer_text"
+MAX_TYPED = 600
+CHOICE_TYPES = ("single_choice", "multi_choice", "yes_no")
+
 
 @dataclass
 class Effects:
@@ -121,6 +128,60 @@ def check_range_answer(text: str, joint_ids: list[str]) -> list[tuple[str, float
     return out
 
 
+def _valid_values(q: Question) -> set[str]:
+    valid = {o.value for o in q.options or []}
+    if q.answer_type == "yes_no":
+        valid |= {"yes", "no"}
+    if q.default_guess:
+        valid.add(q.default_guess)
+    return valid
+
+
+def join_note(note: str | None, text: str) -> str:
+    return f"{note}; {text}" if note else text
+
+
+def typed_choice(q: Question, value: Any, note: str | None) -> tuple[Any, str | None]:
+    """(value, note) with words that match no option turned into the designer's own answer.
+
+    Only choice questions are touched. An option value is kept as it is. Anything else becomes
+    ``OTHER`` and the (cleaned) words go into the note, so the answer is printed as stated by the
+    designer and the computed guess stays a guess.
+    """
+    from stepscribe.text_safety import clean_name
+
+    if q.answer_type not in CHOICE_TYPES or value is None:
+        return value, note
+    valid = _valid_values(q)
+    if not valid:  # a question that lists no options cannot tell a typed answer from a choice
+        return value, note
+    items = value if isinstance(value, list) else [value]
+    keep = [v for v in items if isinstance(v, str) and v in valid]
+    typed = [
+        clean_name(str(v), limit=MAX_TYPED)
+        for v in items
+        if not (isinstance(v, str) and v in valid)
+    ]
+    typed = [t for t in typed if t]
+    if not typed:
+        return value, note
+    words = "; ".join(typed)
+    if q.answer_type == "multi_choice":
+        return [*keep, OTHER], join_note(note, words)
+    return OTHER, join_note(note, words)
+
+
+def answered_in_own_words(value: Any) -> bool:
+    return value == OTHER or (isinstance(value, list) and OTHER in value)
+
+
+def own_words_line(question: str, value: Any, note: str | None) -> str:
+    """'Stated by the designer: <question> -> <chosen options; typed words>'."""
+    chosen = [str(v) for v in value if v != OTHER] if isinstance(value, list) else []
+    said = "; ".join([*chosen, *([note] if note else [])])
+    return f"Stated by the designer: {question} -> {said}"
+
+
 def validate_answer(q: Question, value: Any) -> None:
     """Raise AnswerError when an answer to a free-text robot question cannot be read."""
     if q.kind == "joint_directions":
@@ -170,6 +231,8 @@ def collect_effects(answers: dict[str, dict[str, Any]], questions: dict[str, Que
         if status != "answered":
             continue
         v = a.get("value")
+        if v == OTHER:
+            continue  # the designer's own words: kept in the pack, read by no stage
         if q.kind == "material" and isinstance(v, str) and v in config.MATERIAL_KEYWORDS:
             fx.material = v
         elif q.kind == "payload":

@@ -291,6 +291,12 @@ class Cutout(_M):
     floor_type: Literal["flat", "other", "through"] = "through"
     description: str
     warnings: list[str] = Field(default_factory=list)
+    # what it is, from its shape alone, and which way it looks, in the part's own axes
+    role: Literal["groove", "notch", "pocket", "slot", "step", "opening"] | None = None
+    facing: str | None = (
+        None  # the nearest axis of the face it is cut into: "+X" ... or "oblique (...)"
+    )
+    opens_toward: str | None = None  # a notch or groove that runs out through an edge: that way
 
 
 class CutoutPattern(_M):

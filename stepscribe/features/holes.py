@@ -622,6 +622,11 @@ def build_hole(part: PartGeom, g: AxisGroup, stack: list[Segment]) -> Hole | Non
 
 
 # ---------------------------------------------------------------- 7.7 edge distance
+OPEN_BORE_WARNING = (
+    "the bore is open to the edge of the part"  # build_hole writes it, edge distance reads it
+)
+
+
 def _compound(faces: list) -> TopoDS_Compound:  # type: ignore[type-arg]
     builder = BRep_Builder()
     comp = TopoDS_Compound()
@@ -725,6 +730,31 @@ def _edge_measures(
     return out
 
 
+def _breaks_out(
+    part: PartGeom, h: Hole, hole_faces: dict[str, set[int]], all_hole_idx: set[int]
+) -> bool:
+    """True when a plain bore is cut open by a plane parallel to its axis (no wall on that side).
+
+    The faces that touch the bore are skipped by the edge measure (they hold the entry and exit), so a
+    side face that cuts the bore open would be skipped as well and the nearest edge would be found
+    somewhere else. A counterbored or countersunk hole keeps its own rules (its flat is measured
+    separately), and another hole's face is never a breakout.
+    """
+    if h.entry_type != "plain" or h.counterbore_flat is not None:
+        return False
+    mine = hole_faces[h.id]
+    axis = np.array([h.axis.direction.x, h.axis.direction.y, h.axis.direction.z])
+    table = part.table
+    adjacent = set().union(*(table.faces[i].neighbors for i in mine)) if mine else set()
+    for j in adjacent - all_hole_idx:
+        if table.faces[j].kind != "plane":
+            continue
+        n, _o = plane_normal_origin(table.faces[j].face)
+        if abs(float(np.dot(np.asarray(n, dtype=float), axis))) < 0.1:
+            return True
+    return False
+
+
 def _nearest(measures: list[BRepExtrema_DistShapeShape]) -> BRepExtrema_DistShapeShape | None:
     return min(measures, key=lambda d: float(d.Value())) if measures else None
 
@@ -738,6 +768,11 @@ def compute_edge_distances(part: PartGeom, holes: list[Hole]) -> None:
         return
     hole_faces, all_hole_idx = _hole_face_sets(holes)
     for h in holes:
+        if _breaks_out(part, h, hole_faces, all_hole_idx):
+            h.edge_distance_mm = 0.0  # the wall is gone on one side
+            if OPEN_BORE_WARNING not in " ".join(h.warnings):
+                h.warnings.append(f"{OPEN_BORE_WARNING}: no wall is left on one side")
+            continue
         best = _nearest(_edge_measures(part, h, hole_faces, all_hole_idx))
         if best is not None:
             h.edge_distance_mm = float(best.Value())
@@ -752,7 +787,10 @@ def edge_distance_segment(
     h = next((x for x in holes if x.id == hole_id), None)
     if h is None:
         return None
-    dss = _nearest(_edge_measures(part, h, *_hole_face_sets(holes)))
+    hole_faces, all_hole_idx = _hole_face_sets(holes)
+    if _breaks_out(part, h, hole_faces, all_hole_idx):
+        return None  # an open bore has edge distance 0: there is no segment to draw
+    dss = _nearest(_edge_measures(part, h, hole_faces, all_hole_idx))
     if dss is None or dss.NbSolution() < 1:
         return None
     a, b = dss.PointOnShape1(1), dss.PointOnShape2(1)

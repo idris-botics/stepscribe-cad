@@ -44,10 +44,10 @@ No holes found.
 ## Cutouts, recesses and notches
 Levels run from the entry face inward. Ordinates (u, v) are measured from the lowest-u, lowest-v corner of the host outline, the same origin as the Reconstruction section.
 
-| ID | Kind | Levels (shape, size, corner radius, depth, centre) | Total depth | Edge distance | Host and faces | Also detected as |
-|---|---|---|---|---|---|---|
+| ID | Kind | Role and facing | Levels (shape, size, corner radius, depth, centre) | Total depth | Edge distance | Host and faces | Also detected as |
+|---|---|---|---|---|---|---|---|
 {% for k in c.cutouts %}
-| {{ k.id }} | {{ k.kind }} | {{ k.levels }} | {{ k.depth }} | {{ k.edge }} | {{ k.faces }} | {{ k.also }}{{ '; ' + k.note if k.note else '' }} |
+| {{ k.id }} | {{ k.kind }} | {{ k.role }} | {{ k.levels }} | {{ k.depth }} | {{ k.edge }} | {{ k.faces }} | {{ k.also }}{{ '; ' + k.note if k.note else '' }} |
 {% endfor %}
 {% if c.cutout_patterns %}
 
@@ -87,6 +87,13 @@ Cut-out patterns:
 {% if c.chamfers %}
 - Chamfers (distance, mm): {{ c.chamfers | join(', ') }}
 {% endif %}
+{% endif %}
+{% if c.dims %}
+
+## Dimensions (part axes, mm)
+{% for r in c.dims %}
+{{ r }}
+{% endfor %}
 {% endif %}
 {% if c.recon %}
 

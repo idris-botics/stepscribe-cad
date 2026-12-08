@@ -704,6 +704,50 @@
           },
           "title": "Warnings",
           "type": "array"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "enum": [
+                "groove",
+                "notch",
+                "pocket",
+                "slot",
+                "step",
+                "opening"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "facing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Facing"
+        },
+        "opens_toward": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Opens Toward"
         }
       },
       "required": [

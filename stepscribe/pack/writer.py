@@ -23,6 +23,7 @@ from stepscribe.models.schema import Part, Report
 from stepscribe.pack.design_context import context_text, load_context
 from stepscribe.pack.meshes import DEFAULT_MAX_TRIANGLES, write_link_meshes
 from stepscribe.progress import Tracker
+from stepscribe.understanding.answers import answered_in_own_words, own_words_line
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 
@@ -95,6 +96,7 @@ def build_sections(
     front: str,
     images: list[str] | None = None,
     recon: dict[str, list[str]] | None = None,
+    dims: dict[str, list[str]] | None = None,
 ) -> PackSections:
     """Render Level 0 / assembly core / Level 1 / Level 2 text for every part."""
     conns, rels = connections_by_part(report), relations_by_part(report)
@@ -103,7 +105,11 @@ def build_sections(
     l1s = {p.id: level1_short(p) for p in ranked}
     l2 = {
         p.id: env.get_template("part.md.j2")
-        .render(c=level2_context(p, rels.get(p.id), (recon or {}).get(p.id), report))
+        .render(
+            c=level2_context(
+                p, rels.get(p.id), (recon or {}).get(p.id), report, (dims or {}).get(p.id)
+            )
+        )
         .rstrip()
         + "\n"
         for p in ranked
@@ -148,6 +154,9 @@ def _qa_rows(report: Report) -> list[str]:
     }
     rows = []
     for a in u.answers:
+        if a.status == "answered" and answered_in_own_words(a.value):
+            rows.append(own_words_line(a.question or a.question_id, a.value, a.note))
+            continue
         value = f" -> {a.value}" if a.status == "answered" else ""
         note = f" (note: {a.note})" if a.note else ""
         rows.append(f"{word[a.status]}: {a.question or a.question_id}{value}{note}")
@@ -264,10 +273,26 @@ def write_pack_build(
         )
     if tracker is not None:
         tracker.stage("write", "writing the pack files")
+    from stepscribe.describe.dimensions import dimension_lines
     from stepscribe.describe.reconstruct import reconstruction
+    from stepscribe.geometry.section_stack import section_lines, section_stack
+    from stepscribe.render.extra_images import is_extra_set, wants_dimensions, wants_section_table
 
     recon = {ap.part.id: reconstruction(ap.part, ap.geom) for ap in analysis.parts}
-    sections = build_sections(report, root_name, env, up, front, images_written, recon)
+    dims: dict[str, list[str]] = {}
+    for ap in analysis.parts:
+        lines: list[str] = []
+        if wants_dimensions(image_set):
+            lines += dimension_lines(ap.part, ap.geom)
+        if wants_section_table(image_set):
+            try:
+                lines += ["", "### Cross-sections (part axes, mm)", ""]
+                lines += section_lines(section_stack(ap.geom))
+            except Exception as exc:  # noqa: BLE001 - never lose the pack over one table
+                lines.append(f"Cross-sections unavailable ({type(exc).__name__}).")
+        if lines:
+            dims[ap.part.id] = lines
+    sections = build_sections(report, root_name, env, up, front, images_written, recon, dims)
 
     def put(rel: str, text: str) -> None:
         (folder / rel).write_text(text, encoding="utf-8", newline="\n")
@@ -278,7 +303,7 @@ def write_pack_build(
             up=up,
             front=front,
             has_images=bool(images_written),
-            image_set=image_set if images and image_set in ("standard", "full") else None,
+            image_set=image_set if images and is_extra_set(image_set) else None,
             sources=report.sources,
             frame_hedge=frame_hedge(report.warnings),
             file_notes=[w for w in report.warnings if any(m in w for m in FILE_NOTE_MARKERS)],

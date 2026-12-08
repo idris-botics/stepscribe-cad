@@ -9,6 +9,7 @@ from typing import Any
 
 from stepscribe.describe.image_captions import caption_line
 from stepscribe.describe.phrases import fmt, hole_callout, join_and, plural
+from stepscribe.features.cutouts import role_text
 from stepscribe.models.schema import Cutout, Hole, Part, Report, ShapeClass
 
 
@@ -275,6 +276,7 @@ def cutout_row(c: Cutout, part: Part | None = None) -> dict[str, str]:
         "faces": f"{c.host_face_id}; {', '.join(c.face_ids[:8])}"
         + (" …" if len(c.face_ids) > 8 else ""),
         "also": also or "-",
+        "role": role_text(c) or "-",
         "note": "; ".join(c.warnings),
     }
 
@@ -284,6 +286,7 @@ def level2_context(
     relations: list[str] | None = None,
     recon: list[str] | None = None,
     report: Report | None = None,
+    dims: list[str] | None = None,
 ) -> dict[str, Any]:
     """All the data the part template renders."""
     sc = part.shape_class
@@ -329,6 +332,7 @@ def level2_context(
         else None,
         "relations": relations or [],
         "recon": recon or [],
+        "dims": dims or [],
         "images": [caption_line(i, report) for i in part.images] if report else part.images,
         "step": step_lines(part),
         "warnings": part.warnings,
