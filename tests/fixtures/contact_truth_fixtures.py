@@ -61,6 +61,26 @@ def cylinders_parallel():
     return Rot(Y=90) * Cylinder(5, 30), Pos(0, 10, 0) * Rot(Y=90) * Cylinder(5, 30)
 
 
+def overlap_2mm():
+    """B runs 2 mm into A (A is 0..10 in Z, B is 8..18)."""
+    return Box(20, 20, 10), Pos(0, 0, 8) * Box(20, 20, 10)
+
+
+def enclosed():
+    """A 5 mm cube wholly inside a 40 mm cube, same centre."""
+    return Box(40, 40, 40), Box(5, 5, 5)
+
+
+def corner_touch():
+    """Two boxes that share one vertex only."""
+    return Box(20, 20, 10), Pos(20, 20, 10) * Box(20, 20, 10)
+
+
+def press_fit():
+    """A 8.02 mm shaft in an 8.00 mm bore: 0.02 mm of interference, still a cylindrical fit."""
+    return Box(30, 30, 20) - Cylinder(4.0, 22), Cylinder(4.01, 40)
+
+
 FIXTURES = {
     "edge_edge_parallel": ("line", edge_edge_parallel),
     "edge_edge_crossing": ("point", edge_edge_crossing),

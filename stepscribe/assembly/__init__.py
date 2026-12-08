@@ -12,6 +12,7 @@ from stepscribe import timings
 from stepscribe.assembly.bom import build_bom
 from stepscribe.assembly.contacts import detect_contacts, part_faces
 from stepscribe.assembly.interference import find_interferences
+from stepscribe.assembly.joining import find_joins
 from stepscribe.assembly.joints import detect_joints, shopping_list
 from stepscribe.assembly.mating import find_mates
 from stepscribe.assembly.relations import build_relations
@@ -76,6 +77,8 @@ def build_assembly(
         joints = detect_joints(instances, opts.pivot_min_diameter_mm, opts.pivot_min_length_ratio)
     # a pivot or a large bore pair is not a bolted joint
     fasteners = [j for j in joints if not j.pivot_candidate and not j.bore_pair]
+    with timings.stage("assembly.joins"):
+        joins = find_joins(instances, fasteners, mates)
     with timings.stage("assembly.relations"):
         relations = build_relations(instances, contacts, fasteners, opts.up)
     masses = [i.ap.part.mass.mass_g for i in instances]
@@ -103,6 +106,7 @@ def build_assembly(
         interferences=find_interferences(instances) if opts.check_interference else [],
         fastener_shopping_list=shopping_list(fasteners),
         mates=mates,
+        joins=joins,
     )
 
 

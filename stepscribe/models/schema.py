@@ -180,12 +180,15 @@ class Hole(_M):
     warnings: list[str] = Field(default_factory=list)
     counterbore_flat: CounterboreFlat | None = None
     thread: ModelledThread | None = None  # absent unless the CAD models the thread
+    # the thinnest wall to another bore of the same part (axis distance minus both radii, 0 when the bores run
+    # into each other); absent for a part with a single hole
+    web_to_next_hole_mm: float | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_optional(self, handler: Any) -> dict[str, Any]:
-        """report.json carries ``counterbore_flat`` and ``thread`` only where they apply."""
+        """report.json carries ``counterbore_flat``, ``thread`` and ``web_to_next_hole_mm`` only where they apply."""
         data: dict[str, Any] = handler(self)
-        for key in ("counterbore_flat", "thread"):
+        for key in ("counterbore_flat", "thread", "web_to_next_hole_mm"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -711,6 +714,38 @@ class StepData(_M):
     dimensions: list[PmiDimension] = Field(default_factory=list)
 
 
+class InsideFacts(_M):
+    """What the inside of a housing-like part measures (open on one side, hollow inside).
+
+    Measured by casting rays along the part's own box axes, so every number is an estimate with
+    the mesh error of the ray casting (a fraction of a percent of the part's size). ``opening_normal``
+    points out of the part through the open side; the inner length and width are the cavity's
+    extent across that direction (``length_axis`` and ``width_axis``, unit vectors in the part's
+    frame), the depth is measured from the rim of the part down to the floor of the cavity.
+    """
+
+    opening_normal: Vec3
+    opens_toward: str
+    rim_centre: (
+        Vec3  # the middle of the opening, at the height of the part's top, in the part's frame
+    )
+    length_axis: Vec3
+    width_axis: Vec3
+    inner_length_mm: float
+    inner_width_mm: float
+    inner_depth_mm: float
+    free_volume_mm3: float
+    cavity_fill: (
+        float  # free volume as a share of the inner length x width x depth box (1 = plain box)
+    )
+    floor_thickness_mm: float | None = None
+    side_wall_mm: float | None = None  # typical thickness of the walls round the cavity
+    faces_inside: int = 0  # faces that line the cavity (its floor and walls and what stands in it)
+    faces_back: int = 0  # faces below the cavity floor, on the closed side (the underside)
+    faces_outside: int = 0  # all other faces (the outer walls and the rim)
+    evidence: str = ""
+
+
 class Part(_M):
     id: str
     name: str
@@ -741,13 +776,15 @@ class Part(_M):
     understanding: PartUnderstanding | None = None
     name_cleaned: bool = False  # the name in the file was changed by cleaning; its text is not kept
     from_step: StepData | None = None
+    inside: InsideFacts | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_step_data(self, handler: Any) -> dict[str, Any]:
-        """report.json carries ``from_step`` only for a part whose STEP file states something."""
+        """report.json carries ``from_step`` and ``inside`` only for a part that has them."""
         data: dict[str, Any] = handler(self)
-        if data.get("from_step") is None:
-            data.pop("from_step", None)
+        for key in ("from_step", "inside"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 
@@ -788,7 +825,7 @@ class Contact(_M):
     id: str
     instance_a: str
     instance_b: str
-    kind: Literal["planar_face", "cylindrical_fit", "edge_or_point", "near_miss"]
+    kind: Literal["planar_face", "cylindrical_fit", "edge_or_point", "overlap", "near_miss"]
     min_distance_mm: float
     contact_area_mm2: float | None = None
     normal: Vec3 | None = None
@@ -815,6 +852,33 @@ class Mate(_M):
     gap_a_mm: float | None = None  # groove and rib: the gap on each of the two walls
     gap_b_mm: float | None = None
     fit: Literal["clearance", "transition", "interference"]  # by the number only
+
+
+class PartJoin(_M):
+    """How a cover goes onto a base: which way, how far it goes in, the gaps and what holds it (see
+    assembly/joining.py). Every number is measured on the placed parts; the fit word is by the
+    number only."""
+
+    id: str  # "JN001"
+    base_instance: str  # the instance with the cavity
+    cover_instance: str
+    opens_toward: Vec3  # the way the base's cavity opens, in the assembly frame
+    closes_toward: str  # the axis the cover travels along to go on ("-Z"), or "oblique (...)"
+    kind: Literal["rests_on_rim", "lip_in_cavity", "skirt_over_outside", "lip_and_skirt"]
+    overlap_depth_mm: (
+        float  # how far the cover goes below the rim of the base (0 when it rests on it)
+    )
+    gap_length_low_mm: float | None = None  # lip in the cavity: the gap on each of its four sides
+    gap_length_high_mm: float | None = None
+    gap_width_low_mm: float | None = None
+    gap_width_high_mm: float | None = None
+    clearance_mm: float | None = None  # the smallest of the four gaps; negative = interference
+    fit: Literal["rests", "loose", "slip", "close", "interference"]
+    held_by: list[str] = Field(default_factory=list)  # fastener joints between the two, if any
+    mates: list[str] = Field(
+        default_factory=list
+    )  # mate IDs between the two (groove and rib, pin and hole)
+    evidence: str = ""
 
 
 class FastenerJoint(Inference):
@@ -894,12 +958,16 @@ class AssemblyInfo(_M):
     interferences: list[dict[str, Any]] = Field(default_factory=list)
     fastener_shopping_list: list[dict[str, Any]] = Field(default_factory=list)
     mates: list[Mate] = Field(default_factory=list)  # absent from report.json when none were found
+    joins: list[PartJoin] = Field(
+        default_factory=list
+    )  # absent from report.json when none were found
 
     @model_serializer(mode="wrap")
     def _omit_absent_mates(self, handler: Any) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
-        if not data.get("mates"):
-            data.pop("mates", None)
+        for key in ("mates", "joins"):
+            if not data.get(key):
+                data.pop(key, None)
         return data
 
     @property

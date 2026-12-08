@@ -492,10 +492,12 @@ def render_view_file(
         items = [_shallow(i) for i in items]
         apply_explode(items)
         camera = standard_camera("iso", items, up, front)
-    elif view in ("iso", "front", "top", "right"):
+    elif view in ("iso", "front", "top", "right", "bottom", "back", "left", "under", "inside"):
         camera = standard_camera(view, items, up, front)
     else:
-        raise SystemExit(f"unknown view '{view}' (iso|front|top|right|exploded)")
+        raise SystemExit(
+            f"unknown view '{view}' (iso|front|top|right|bottom|back|left|under|inside|exploded)"
+        )
     hl = set(highlight) if highlight else None
     r = render_labelled(
         items,
