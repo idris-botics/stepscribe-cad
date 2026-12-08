@@ -18,6 +18,7 @@ import vtk
 from PIL import Image
 from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy
 
+from stepscribe import mainthread
 from stepscribe.geometry.occ_utils import Vec
 from stepscribe.procutil import spawn_kwargs
 from stepscribe.render.scene import CameraSpec, SceneItem
@@ -230,6 +231,18 @@ def render_scene(
     """Render *items* with an orthographic camera; deterministic (fixed lights, no multisampling)."""
     if not rendering_available():
         raise RenderUnavailable("off-screen rendering does not work on this machine")
+    try:
+        return mainthread.call(lambda: _draw(items, camera, size, highlight))
+    except mainthread.NoMainThread as exc:
+        raise RenderUnavailable(str(exc)) from exc
+
+
+def _draw(
+    items: list[SceneItem],
+    camera: CameraSpec,
+    size: tuple[int, int],
+    highlight: set[str] | None,
+) -> Rendered:
     w, h = size
     vtk.vtkMapper.SetResolveCoincidentTopologyToPolygonOffset()
     ren = vtk.vtkRenderer()
