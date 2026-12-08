@@ -23,6 +23,18 @@ _lock = threading.Lock()
 _installed = False
 
 
+def spawn_kwargs(platform: str | None = None) -> dict[str, Any]:
+    """Keyword arguments for ``subprocess`` calls that make macOS start the child without ``fork``.
+
+    A process that has drawn off-screen there has Cocoa loaded and extra threads, and ``fork`` in such a process can
+    hang for good, in the kernel, with the whole process unable to run or to take a signal (seen in the test suite: the
+    main thread sat in ``__fork`` for two hours). CPython starts the child with ``posix_spawn``, which does not fork,
+    only when ``close_fds`` is false (and the program is given as a path). Descriptors made by Python are not
+    inheritable (PEP 446), so nothing of ours is passed on. Other platforms keep the defaults. *platform* is for tests.
+    """
+    return {"close_fds": False} if (platform or sys.platform) == "darwin" else {}
+
+
 def run_in_group(target: Callable[..., None], *args: Any) -> None:
     """Process entry point: become a process group leader (POSIX), then run *target*."""
     if hasattr(os, "setpgrp"):

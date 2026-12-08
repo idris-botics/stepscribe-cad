@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from stepscribe.procutil import spawn_kwargs
+
 Level = Literal["ok", "warn", "fail"]
 MIN_PYTHON = (3, 11)
 LOW_RAM_BYTES = 2 * 1024**3
@@ -85,6 +87,7 @@ def rendering_ok() -> bool:
             [sys.executable, "-c", "from stepscribe.render.raster import _smoke; _smoke()"],
             capture_output=True,
             timeout=120,
+            **spawn_kwargs(),
         )
     except (OSError, subprocess.SubprocessError):
         return False

@@ -25,7 +25,10 @@ EVERYWHERE = (
 )
 WINDOWS_ONLY = ("POSIX permissions", "needs symlinks", "POSIX process groups")
 NO_GL = ("off-screen rendering is not available on this machine",)  # bare macOS / Windows VMs
-NOT_MACOS = ("only on macOS: it reads the real vm_stat",)  # the one test of the macOS memory query
+NOT_MACOS = (
+    "only on macOS: it reads the real vm_stat",  # the macOS memory query
+    "only on macOS: child processes must start without fork",  # tests/test_spawn_without_fork.py
+)
 NOT_LINUX = (
     "only on Linux: it reads the real /proc/meminfo",
 )  # the one test of the Linux memory query
