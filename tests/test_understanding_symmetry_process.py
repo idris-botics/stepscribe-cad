@@ -167,3 +167,58 @@ def test_a_camel_case_name_is_split_into_words() -> None:
     """The split wrote two control characters where it meant the two letters, so LaserCut lost its 'r'."""
     hits = name_hits("LaserCutPlate", rules())
     assert hits.get("laser_or_waterjet") == "laser"
+
+
+# ---------------------------------------------------------------- T015 / D5: symmetry is worded as what was tested
+def _text(tmp_path, name, shape) -> str:  # type: ignore[no-untyped-def]
+    from build123d import export_step
+
+    from stepscribe.analysis import AnalyzeOptions
+    from stepscribe.api import analyze_full
+
+    path = tmp_path / f"{name}.step"
+    export_step(shape, str(path))
+    u = analyze_full(path, AnalyzeOptions()).report.parts[0].understanding
+    assert u is not None
+    return u.symmetry.description
+
+
+def _disc_with(n_holes, tmp_path, name, radius=20.0):  # type: ignore[no-untyped-def]
+    import math
+
+    from build123d import Cylinder, Pos
+
+    disc = Cylinder(30, 6)
+    for k in range(n_holes):
+        a = 2 * math.pi * k / n_holes
+        disc = disc - Pos(radius * math.cos(a), radius * math.sin(a), 0) * Cylinder(1.5, 8)
+    return _text(tmp_path, name, disc)
+
+
+def test_a_plain_cylinder_is_axisymmetric(analyses) -> None:  # type: ignore[no-untyped-def]
+    d = analyses("plain_shaft").parts[0].part.understanding.symmetry.description
+    assert "axisymmetric about" in d and "24-fold" not in d
+
+
+def test_a_fold_at_the_search_limit_says_at_least(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    text = _disc_with(48, tmp_path, "notched48")  # more folds than the search tries
+    assert "at least" in text and "-fold" in text and "axisymmetric" not in text
+
+
+def test_a_three_fold_part_is_exact(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    text = _disc_with(3, tmp_path, "three_holes")
+    assert "3-fold rotational symmetry" in text and "at least 3-fold" not in text
+
+
+def test_mirror_planes_say_at_least(analyses) -> None:  # type: ignore[no-untyped-def]
+    assert "at least 1 mirror plane(s)" in _sym(analyses, "symmetric_bracket").description
+    assert "at least 3 mirror plane(s)" in _sym(analyses, "nema17_plate").description
+
+
+def test_the_turned_signal_uses_the_same_words(analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.understanding.symmetry import rotation_phrase
+
+    rot = {"axis": {"direction": {"x": 0.0, "y": 0.0, "z": 1.0}}, "fold": 24, "continuous": True}
+    assert rotation_phrase(rot) == "axisymmetric about Z"
+    assert rotation_phrase({"fold": 20, "at_least": True}) == "at least 20-fold rotational symmetry"
+    assert rotation_phrase({"fold": 6}) == "6-fold rotational symmetry"

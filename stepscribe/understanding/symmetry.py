@@ -25,6 +25,9 @@ SYM_TOL = 0.05  # mm (raised to 0.2 % of the diagonal for large parts: mesh erro
 SAMPLES = 300
 MAX_TRIANGLES = 120_000
 MAX_FOLD = 24
+COPRIME_FOLD = (
+    MAX_FOLD - 1
+)  # 23: if the part is also unchanged by 1/23 of a turn, every fold passes
 EIGEN_TOL = 0.005  # relative: "equal" principal moments
 DEDUPE_COS = math.cos(math.radians(1.0))
 
@@ -114,13 +117,19 @@ def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> Symmetry
                 best, best_dev = fold, dev
                 break
         if best:
-            rots.append(
-                {
-                    "axis": Axis(origin=_v3(st.centroid), direction=_v3(ax)).model_dump(),
-                    "fold": best,
-                    "max_dev_mm": round(best_dev, 4),
-                }
-            )
+            rot: dict[str, object] = {
+                "axis": Axis(origin=_v3(st.centroid), direction=_v3(ax)).model_dump(),
+                "fold": best,
+                "max_dev_mm": round(best_dev, 4),
+            }
+            # The search stops at MAX_FOLD. A part that passes 24 and also 23 passes every fold: a body of revolution.
+            # One that passes 24 but not 23 has a fold of 24 or more; a fold above MAX_FOLD // 2 may be a divisor of
+            # a fold that was not tried. Neither is an exact count, and the text must not say it is.
+            if best == MAX_FOLD and st.rotation_ok(st.centroid, ax, COPRIME_FOLD)[0]:
+                rot["continuous"] = True
+            elif best >= MAX_FOLD // 2:
+                rot["at_least"] = True
+            rots.append(rot)
     rots.sort(key=lambda r: (-int(r["fold"]), str(r["axis"])))  # type: ignore[call-overload]
     return SymmetryInfo(mirror_planes=planes, rotational=rots, description=_describe(planes, rots))
 
@@ -129,12 +138,35 @@ def _two_equal(m: list[float]) -> bool:
     return any(abs(m[a] - m[b]) <= EIGEN_TOL * max(m[a], m[b]) for a, b in ((0, 1), (1, 2), (0, 2)))
 
 
+def _axis_text(direction: dict[str, float]) -> str:
+    """ "Z" for an axis along a principal direction, else the unit vector."""
+    v = (direction["x"], direction["y"], direction["z"])
+    k = max(range(3), key=lambda i: abs(v[i]))
+    if abs(abs(v[k]) - 1.0) < 1e-3:
+        return "XYZ"[k]
+    return "(" + ", ".join(f"{c:.2f}" for c in v) + ")"
+
+
+def rotation_phrase(rot: dict[str, object]) -> str:
+    """What was tested, in words: continuous when every fold passed, "at least" when the search ran out."""
+    if rot.get("continuous"):
+        axis: dict[str, float] = rot["axis"]["direction"]  # type: ignore[index]
+        return f"axisymmetric about {_axis_text(axis)}"
+    if rot.get("at_least"):
+        return f"at least {rot['fold']}-fold rotational symmetry"
+    return f"{rot['fold']}-fold rotational symmetry"
+
+
 def _describe(planes: list[dict[str, object]], rots: list[dict[str, object]]) -> str:
+    if rots and rots[0].get("continuous"):
+        return "symmetric: " + rotation_phrase(
+            rots[0]
+        )  # a body of revolution has more planes than were tested
     bits = []
-    if planes:
-        bits.append(f"{len(planes)} mirror plane(s)")
+    if planes:  # only the principal and bounding-box axes are tried as plane normals
+        bits.append(f"at least {len(planes)} mirror plane(s)")
     if rots:
-        bits.append(f"{rots[0]['fold']}-fold rotational symmetry")
+        bits.append(rotation_phrase(rots[0]))
     return "symmetric: " + " and ".join(bits) if bits else "no mirror or rotational symmetry found"
 
 

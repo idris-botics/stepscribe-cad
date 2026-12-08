@@ -88,10 +88,11 @@ def test_board_must_fit_inside_the_base(step_files) -> None:  # type: ignore[no-
     small = {**BOARD, "size_mm": [36.0, 22.0, 1.6]}
     lines, warnings = _check(step_files, [small])
     assert not [w for w in warnings if "wider" in w]
-    assert any(
-        "'main board' fits the cavity C001 of PRT001: 8.00 and 2.00 mm to spare" in ln
-        for ln in lines
-    )
+    line = next(ln for ln in lines if ln.startswith("Board 'main board'"))
+    assert "in the cavity C001 of PRT001: clearance 8.00 and 2.00 mm on the two sides" in line
+    assert "stated and measured sizes, tolerances not considered" in line
+    assert "assumed: the largest recess, C001 of PRT001" in line
+    assert not any(" fits " in ln for ln in lines)
 
 
 def test_a_board_that_is_too_tall_for_the_cavity_is_reported(step_files) -> None:  # type: ignore[no-untyped-def]
@@ -281,3 +282,130 @@ def test_a_check_that_fails_is_also_a_warning_of_the_report(step_files, tmp_path
     )
     again.pipe.finish(again.answers, again.context)
     assert len([w for w in a.report.warnings if "wider than the cavity" in w]) == 1  # not repeated
+
+
+# ---------------------------------------------------------------- the owner's review of D9 (2026-11-24)
+def test_the_frame_is_said_once_at_the_top(step_files) -> None:  # type: ignore[no-untyped-def]
+    lines, _ = _check(step_files, [BOARD])
+    assert lines[0].startswith("Frame: every position and height is in the model frame, in mm")
+    assert "report.json" in lines[0] and "floor of that part's recess" in lines[0]
+    assert sum(ln.startswith("Frame:") for ln in lines) == 1
+
+
+def test_a_turned_board_is_checked_by_the_box_around_it(step_files) -> None:  # type: ignore[no-untyped-def]
+    # 36 x 20 turned 90 degrees is 20 x 36 in the model axes: still inside 30 x 38
+    lines, warnings = _check(
+        step_files, [{**BOARD, "size_mm": [36.0, 20.0, 1.6], "rotation_deg": 90}]
+    )
+    assert not [w for w in warnings if "wider" in w]
+    line = next(ln for ln in lines if ln.startswith("Board"))
+    assert "turned 90 deg about Z" in line
+    # 30 x 30 turned 45 degrees needs 42.4 across: too wide for the 38 mm side
+    _lines, warnings = _check(
+        step_files, [{**BOARD, "size_mm": [30.0, 30.0, 1.6], "rotation_deg": 45}]
+    )
+    w = next(w for w in warnings if "wider" in w)
+    assert "turned 45 deg about Z" in w and "42.4" in w
+
+
+def test_unsure_and_null_values_are_not_checked_and_say_so(step_files) -> None:  # type: ignore[no-untyped-def]
+    lines, warnings = _check(step_files, [{**BOARD, "unsure": True}])
+    assert "Not checked: 'main board' is marked unsure by the designer: value not given." in lines
+    assert not [w for w in warnings if "main board" in w]  # the too-wide board is not reported
+    assert not any(ln.startswith("Board") for ln in lines)
+    lines, warnings = _check(
+        step_files, [{"name": "pcb", "kind": "board", "size_mm": None, "height_mm": 3.0}]
+    )
+    assert "Not checked: fit in the recess of 'pcb': value not given (size_mm)." in lines
+    assert any("'pcb' reaches 3.0 mm" in ln or "'pcb' reaches 3.00 mm" in ln for ln in lines)
+
+
+def test_every_warning_line_names_what_it_assumed(step_files) -> None:  # type: ignore[no-untyped-def]
+    tall = {**BOARD, "size_mm": [30.0, 20.0, 1.6], "z_bottom_mm": 6.0, "tallest_part_mm": 4.0}
+    ctx = [
+        BOARD,
+        tall | {"name": "tall board"},
+        {"name": "usb", "kind": "connector", "opening": {"face": "+y", "centre_mm": [50.0, 50.0]}},
+    ]
+    _lines, warnings = _check(step_files, ctx)
+    mine = [w for w in warnings if w.startswith("components:")]
+    assert len(mine) >= 3
+    for w in mine:
+        assert "assumed:" in w, w
+    assert any("a cover at the mouth of the recess" in w for w in mine)
+    assert any("the largest recess" in w for w in mine)
+    assert any("in the model frame" in w for w in mine)
+
+
+def test_no_line_says_a_part_fits(step_files) -> None:  # type: ignore[no-untyped-def]
+    small = {"name": "board", "kind": "board", "size_mm": [20.0, 10.0, 1.6], "z_bottom_mm": 2.0}
+    lines, warnings = _check(step_files, [small])
+    for text in lines + warnings:
+        assert " fits" not in text and "fit " not in text.replace("fit in the recess", ""), text
+    assert any("clearance" in ln for ln in lines)
+
+
+def test_more_kinds_and_a_stated_mass_that_is_not_used_in_loads(step_files) -> None:  # type: ignore[no-untyped-def]
+    comps = parse_components(
+        {
+            "components": [
+                {"name": "cell", "kind": "battery", "mass_g": 45.5},
+                {"name": "m1", "kind": "motor"},
+                {"name": "s1", "kind": "servo"},
+                {"name": "t1", "kind": "sensor"},
+                {"name": "bad", "mass_g": -2},
+            ]
+        }
+    )
+    assert [c.kind for c in comps.items] == ["battery", "motor", "servo", "sensor", "other"]
+    assert comps.items[0].mass_g == 45.5 and comps.items[4].mass_g is None
+    assert any("mass_g is -2" in p for p in comps.problems)
+    a, _ = _analysis(step_files, None)
+    lines, _w = check_components(comps, a.report)
+    assert any("cell (battery): mass 45.5 g. Stated by the designer." in ln for ln in lines)
+    assert any("not yet used in the loads" in ln for ln in lines)
+
+
+def test_the_loader_has_limits() -> None:
+    from stepscribe.understanding.components import MAX_COMPONENTS, MAX_MM, MAX_TEXT
+
+    many = [{"name": f"c{i}"} for i in range(MAX_COMPONENTS + 5)]
+    comps = parse_components({"components": many})
+    assert len(comps.items) == MAX_COMPONENTS
+    assert any(f"{MAX_COMPONENTS + 5} entries" in p for p in comps.problems)
+    comps = parse_components(
+        {
+            "components": [
+                {
+                    "name": "x",
+                    "size_mm": [1, 1, MAX_MM * 2],
+                    "z_bottom_mm": float("inf"),
+                    "height_mm": float("nan"),
+                    "note": "n" * (MAX_TEXT + 1),
+                    "mass_g": 1e12,
+                    "rotation_deg": 720,
+                }
+            ]
+        }
+    )
+    said = "\n".join(comps.problems)
+    for needle in (
+        "size_mm[2] is beyond the limit",
+        "z_bottom_mm must be a finite number",
+        "height_mm must be a finite number",
+        f"longer than {MAX_TEXT} characters",
+        "mass_g is beyond the limit",
+        "rotation_deg is beyond the limit",
+    ):
+        assert needle in said, needle
+    c = comps.items[0]
+    assert c.size_mm is None and c.note is None and c.mass_g is None and c.rotation_deg is None
+
+
+def test_the_loader_reads_yaml_with_safe_load_only(tmp_path: Path) -> None:
+    path = tmp_path / "design_context.yaml"
+    path.write_text(
+        "components:\n  - name: !!python/object/apply:os.system ['echo no']\n", encoding="utf-8"
+    )
+    with pytest.raises(Exception):  # noqa: B017, PT011 - the exact error is the YAML library's
+        load_context(path)

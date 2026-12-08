@@ -1,12 +1,13 @@
 # Example design_context.yaml section for parts that are not in the STEP file.
 # All sizes are made up. Every number is yours, in mm, and is printed as "Stated by the designer".
+# Frame: the model frame, as report.json. Heights are from the floor of the recess that holds the part.
 # Pass it with: stepscribe pack enclosure.step --context examples/components.yaml
 components:
   - name: main board
     kind: board
     size_mm: [40.0, 22.0, 1.6]     # width, length, thickness
     z_bottom_mm: 3.0               # underside above the floor of the recess
-    position_mm: [10.0, 8.0]       # x, y of the lower corner, in the holding part's axes
+    position_mm: [10.0, 8.0]       # x, y of the lower corner, in the model frame
     tallest_part_mm: 4.5           # the tallest thing on the board, above its top face
   - name: slide switch
     kind: switch

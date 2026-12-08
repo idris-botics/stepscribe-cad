@@ -2,7 +2,7 @@
 
 Nothing is tagged, bumped or uploaded to PyPI until every line below is true.
 
-1. `release/v2` is green on Ubuntu, Windows **and macOS** for Python 3.11, 3.12 and 3.13. Pull requests run
+1. `release/v2` is green on Ubuntu, Windows **and macOS** for Python 3.11, 3.12, 3.13 and 3.14. Pull requests run
    Ubuntu and Windows only (macOS runners are slow); run the full matrix by hand:
    `gh workflow run ci.yml --ref release/v2`, then check every job (`test` and `robot`, nine each,
    and `isolated-build`).
@@ -24,3 +24,15 @@ Together with the CHANGELOG and README, check each of these against the release 
 - `docs/mass_distribution.md` (principal inertia, static holding torque, which way gravity points)
 - `docs/release_checklist.md` (this page)
 
+
+## Dated reminders
+
+- **Bump the action pins before the release candidate (written 2026-11-27, owner decision).** After the matrix is green and
+  before `2.2.0rc1`, in a separate pull request, one action at a time, with each new SHA checked against the action's own
+  release tag (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`, and for an annotated tag the same SHA through
+  `git/tags/<sha>`; the workflow comment names the tag). Today the pins are `actions/checkout` v4.4.0,
+  `actions/setup-python` v5.6.0, `actions/setup-node` v4.4.0, `actions/upload-artifact` v4.6.2,
+  `actions/download-artifact` v4.3.0, `softprops/action-gh-release` v2.6.2 (`pypa/gh-action-pypi-publish` v1.14.3 is the
+  latest). GitHub made Node 24 the default for actions on 2026-06-16 and removed Node 20 from the runners on
+  2026-09-23 (https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/); the v4 and v5
+  actions above still run only because GitHub forces them onto Node 24, which every CI log says in a warning.

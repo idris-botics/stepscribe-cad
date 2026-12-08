@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from stepscribe import config
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Instance, Report
 
 ROTATION_TOL = 1e-6
@@ -31,7 +32,7 @@ def _same_place(a: Instance, b: Instance) -> bool:
 
 def _groups(items: list[Instance]) -> list[list[Instance]]:
     """Sets of two or more instances (of one part) at one place; a sweep along x, not every pair."""
-    ordered = sorted(items, key=lambda i: (i.position.x, i.id))
+    ordered = sorted(items, key=lambda i: (i.position.x, id_key(i.id)))
     parent = list(range(len(ordered)))
 
     def find(k: int) -> int:
@@ -50,7 +51,7 @@ def _groups(items: list[Instance]) -> list[list[Instance]]:
     sets: dict[int, list[Instance]] = defaultdict(list)
     for k, inst in enumerate(ordered):
         sets[find(k)].append(inst)
-    return [sorted(s, key=lambda i: i.id) for s in sets.values() if len(s) > 1]
+    return [sorted(s, key=lambda i: id_key(i.id)) for s in sets.values() if len(s) > 1]
 
 
 def duplicate_placement_warnings(report: Report) -> list[str]:
@@ -64,7 +65,7 @@ def duplicate_placement_warnings(report: Report) -> list[str]:
     found: list[list[Instance]] = []
     for items in by_part.values():
         found.extend(_groups(items))
-    found.sort(key=lambda g: g[0].id)
+    found.sort(key=lambda g: id_key(g[0].id))
     out = []
     for group in found:
         part_id = group[0].part_id

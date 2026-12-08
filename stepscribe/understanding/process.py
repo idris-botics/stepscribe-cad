@@ -16,6 +16,7 @@ import numpy as np
 
 from stepscribe.features.hole_standards import load_table
 from stepscribe.geometry.occ_utils import canonical_dir
+from stepscribe.ids import id_key
 from stepscribe.models.schema import (
     Evidence,
     Hypothesis,
@@ -25,6 +26,7 @@ from stepscribe.models.schema import (
     SymmetryInfo,
 )
 from stepscribe.understanding.aag import AAG, FaceAttr, angle_deg, parallel
+from stepscribe.understanding.symmetry import rotation_phrase
 
 PROCESSES = [
     "sheet_metal",
@@ -175,7 +177,7 @@ def compute_signals(
                     "axisymmetric",
                     1.0,
                     [],
-                    f"{rot['fold']}-fold rotational symmetry with {100 * frac:.0f}% of the area on coaxial faces",
+                    f"{rotation_phrase(rot)} with {100 * frac:.0f}% of the area on coaxial faces",
                 )
             break
     axes = access_axes(part, aag)
@@ -211,7 +213,9 @@ def compute_signals(
         ):
             radiused.append(a)
     if sharp:
-        ids = sorted({aag.attrs[e.a].id for e in sharp} | {aag.attrs[e.b].id for e in sharp})
+        ids = sorted(
+            {aag.attrs[e.a].id for e in sharp} | {aag.attrs[e.b].id for e in sharp}, key=id_key
+        )
         out["sharp_vertical_internal_corners"] = Signal(
             "sharp_vertical_internal_corners",
             1.0,
@@ -226,7 +230,7 @@ def compute_signals(
         )
         and not turned
     ):
-        ids = sorted({aag.attrs[e.a].id for e in aag.edges if e.kind == "concave"})
+        ids = sorted({aag.attrs[e.a].id for e in aag.edges if e.kind == "concave"}, key=id_key)
         out["sharp_internal_corners"] = Signal(
             "sharp_internal_corners", 1.0, ids[:6], "sharp concave edges between flat faces"
         )

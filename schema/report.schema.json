@@ -1859,6 +1859,18 @@
           ],
           "default": null,
           "title": "Source File"
+        },
+        "uid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uid"
         }
       },
       "required": [
@@ -3024,6 +3036,18 @@
             }
           ],
           "default": null
+        },
+        "uid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uid"
         }
       },
       "required": [

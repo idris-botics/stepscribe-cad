@@ -50,6 +50,7 @@ from stepscribe.geometry.occ_utils import (
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.properties import vec3
 from stepscribe.geometry.surfaces import cylinder_params, plane_normal_origin
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Cutout, CutoutLevel, CutoutPattern, Part
 
 PROBE_MM = 0.02  # step used to test which side of a face is material
@@ -802,7 +803,7 @@ def _patterns(cutouts: list[Cutout]) -> list[CutoutPattern]:
         )
         groups.setdefault(sig, []).append(c)
     out: list[CutoutPattern] = []
-    for _sig, grp in sorted(groups.items(), key=lambda kv: kv[1][0].id):
+    for _sig, grp in sorted(groups.items(), key=lambda kv: id_key(kv[1][0].id)):
         if len(grp) < 2:
             continue
         pts = np.array([c.levels[0].center_uv for c in grp])

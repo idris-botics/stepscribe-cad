@@ -28,7 +28,7 @@ dependencies = [
 Repository = "https://github.com/idris-botics/stepscribe-cad"
 
 [project.optional-dependencies]
-dev = ["build", "hatchling==1.32.4", "build123d", "packaging", "psutil", "pytest", "pytest-cov", "ruff", "mypy", "pip-audit", "types-PyYAML"]
+dev = ["build", "hatchling==1.32.4", "build123d", "hypothesis==6.170.17", "packaging", "psutil", "pytest", "pytest-cov", "ruff", "mypy", "pip-audit", "types-PyYAML"]
 mcp = ["mcp>=2,<3"]
 llm = ["httpx"]
 # Layer 2 of validate-robot: MuJoCo, for the kinematics cross-check and for simulator readiness.

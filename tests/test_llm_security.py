@@ -99,8 +99,10 @@ def test_the_command_line_never_prints_the_key(
     assert "STEPSCRIBE_LLM_ALLOW_INSECURE" in res.output
 
 
-def test_ci_audits_dependencies_without_blocking_yet() -> None:
+def test_ci_audits_dependencies_and_the_audit_blocks() -> None:
+    """D6: the audit runs through the gate script (ignores need a reason and an expiry) and is not allowed to fail."""
     root = Path(__file__).parent.parent
     ci = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "pip-audit" in ci and "continue-on-error: true" in ci
+    assert "python scripts/audit_gate.py" in ci
+    assert "continue-on-error" not in ci
     assert "pip-audit" in (root / "pyproject.toml").read_text(encoding="utf-8")

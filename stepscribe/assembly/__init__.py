@@ -20,6 +20,7 @@ from stepscribe.assembly.spatial import spatial_facts
 from stepscribe.assembly.tree import (
     InstanceData,
     build_subassemblies,
+    instance_uids,
     to_schema_instance,
     union_bounds,
 )
@@ -89,11 +90,12 @@ def build_assembly(
         weights = np.array([m or 0.0 for m in masses])
         cents = np.array([i.to_global_point(_centroid(i)) for i in instances])
         com = vec3((weights[:, None] * cents).sum(axis=0) / total)
+    uids = instance_uids(instances)
     return AssemblyInfo(
         root_name=analysis.model.root_name,
         up_axis=opts.up,
         front_axis=opts.front,
-        instances=[to_schema_instance(i, None) for i in instances],
+        instances=[to_schema_instance(i, None, uids[i.id]) for i in instances],
         subassemblies=build_subassemblies(instances),
         bom=build_bom(instances),
         global_bbox=gbox,

@@ -20,6 +20,7 @@ from stepscribe import __version__, config, envcheck, limits, timings
 from stepscribe import cache as cache_mod
 from stepscribe.errors import FriendlyGroup
 from stepscribe.io.discovery import find_step_files
+from stepscribe.io.step_text import non_utf8_warning
 from stepscribe.progress import Progress as Progress_
 
 if TYPE_CHECKING:
@@ -140,6 +141,9 @@ def _run(
         warning = limits.large_file_warning(f.stat().st_size)
         if warning:
             typer.echo(f"warning: {f.name}: {warning}", err=True)
+        text_warning = non_utf8_warning(f)
+        if text_warning:
+            typer.echo(f"warning: {f.name}: {text_warning}", err=True)
     if combine is not None:  # one job for all the files: they become one assembly
         todo = [
             Job(
@@ -770,6 +774,46 @@ def doctor(
     else:
         typer.echo(doctor_mod.format_report(checks))
     if any(c.level == "fail" for c in checks):
+        raise typer.Exit(1)
+
+
+@app.command("verify")
+def verify(
+    path: Annotated[
+        Path,
+        typer.Argument(exists=True, help="A pack or export folder, or a report.json."),
+    ],
+    json_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--json",
+            help="Also write the results to this file (for example data/verification.json).",
+        ),
+    ] = None,
+) -> None:
+    """Run internal consistency checks on a finished result: IDs, references, masses, inertia, the URDF tree.
+
+    A check finds a contradiction inside the result or it does not. Passing does not show that the result
+    matches your CAD system. Exit 1 when a check fails.
+    """
+    from stepscribe.verify import NOTE, run_checks
+
+    try:
+        results = run_checks(path)
+    except (FileNotFoundError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"Internal consistency checks for {path}")
+    for r in results:
+        typer.echo(f"{r.status.upper().replace('_', ' '):<15} {r.title}: {r.detail}")
+    typer.echo(NOTE)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(
+            json.dumps({"checks": [r.as_dict() for r in results], "note": NOTE}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    if any(r.status == "fail" for r in results):
         raise typer.Exit(1)
 
 
