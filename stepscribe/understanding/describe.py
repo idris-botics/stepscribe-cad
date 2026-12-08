@@ -9,7 +9,15 @@ from collections import Counter
 
 from stepscribe.assembly.file_frames import frame_hedge
 from stepscribe.describe.phrases import fmt
-from stepscribe.models.schema import Part, Report, Understanding, WeakSpot
+from stepscribe.models.schema import (
+    KinematicModel,
+    KinJoint,
+    Part,
+    Report,
+    RigidGroup,
+    Understanding,
+    WeakSpot,
+)
 from stepscribe.understanding.answers import answered_in_own_words, own_words_line
 from stepscribe.understanding.process import is_complex_guess
 
@@ -19,6 +27,45 @@ MAX_CORE_QUESTIONS = 5
 
 def _cell(text: object) -> str:
     return str(text).replace("|", "/").replace("\n", " ")
+
+
+def _joint_range(joint: KinJoint) -> str:
+    if joint.kind == "fixed_uncertain":
+        return "not applicable (fixed/moving status uncertain)"
+    if joint.kind == "cylindrical":
+        return "rotation and translation ranges not represented"
+    if joint.range_deg_or_mm is None:
+        return "unknown (no designer-specified limit)"
+
+    lower, upper = joint.range_deg_or_mm
+    unit = "mm" if joint.kind == "prismatic" else "deg"
+    value = f"{fmt(lower)} to {fmt(upper)} {unit}"
+    if joint.range_source == "designer":
+        return f"{value} (designer-specified limit)"
+    if joint.range_source == "motion_check":
+        return f"{value} (collision-free sweep; not a mechanical limit)"
+    return f"{value} (range source unknown)"
+
+
+def _link_motion(model: KinematicModel, group: RigidGroup) -> str:
+    if group.is_ground:
+        return "fixed base"
+    if group.id in model.floating_groups:
+        return "floating; motion relative to base unknown"
+
+    incoming = [joint for joint in model.joints if joint.child_link == group.id]
+    if not incoming:
+        return "no parent joint listed; motion relative to base unknown"
+
+    relations = []
+    for joint in incoming:
+        if joint.kind == "fixed_uncertain":
+            relations.append(
+                f"fixed/moving status uncertain relative to {joint.parent_link} via {joint.id}"
+            )
+        else:
+            relations.append(f"moves relative to {joint.parent_link} via {joint.id}, {joint.kind}")
+    return "; ".join(relations)
 
 
 def _role_text(label: str) -> str:
@@ -188,14 +235,18 @@ def understanding_markdown(report: Report) -> str:
         lines += [
             "### Joints",
             "",
-            "| ID | Kind | Parent | Child | Confidence | Driven by | Evidence |",
-            "|---|---|---|---|---|---|---|",
+            "For a revolute, prismatic or cylindrical joint, the child link moves relative to its parent. "
+            "Designer-specified ranges are joint limits; collision-check sweeps are estimates, not "
+            "mechanical limits.",
+            "",
+            "| ID | Kind | Parent | Child | Range / limit | Confidence | Driven by | Evidence |",
+            "|---|---|---|---|---|---|---|---|",
         ]
         for j in k.joints:
             ev = "; ".join(e.text for e in j.evidence[:2])
             lines.append(
-                f"| {j.id} | {j.kind} | {j.parent_link} | {j.child_link} | {j.confidence:.2f} | "
-                f"{j.driven_by or ''} | {_cell(ev)} |"
+                f"| {j.id} | {j.kind} | {j.parent_link} | {j.child_link} | {_joint_range(j)} | "
+                f"{j.confidence:.2f} | {j.driven_by or ''} | {_cell(ev)} |"
             )
         lines.append("")
     if k.mechanisms:
@@ -212,12 +263,18 @@ def understanding_markdown(report: Report) -> str:
                 f"{m.output_joint_id or ''} | {m.confidence:.2f} | {_cell(m.description)} |"
             )
         lines.append("")
-    lines += ["### Links (rigid groups)", ""]
+    lines += [
+        "### Links (rigid groups)",
+        "",
+        "Instances within one link are treated as fixed together. The ground link is modeled as the "
+        "fixed base; floating links have no joint evidence connecting them to the base.",
+        "",
+    ]
     for g in k.links:
         members = ", ".join(f"{i} ({names.get(i, i)})" for i in g.instance_ids)
-        tag = " (ground)" if g.is_ground else ""
         lines.append(
-            f"- {g.id}{tag}: {members}" + (f"; mass {fmt(g.mass_g, 0)} g" if g.mass_g else "")
+            f"- {g.id} ({_link_motion(k, g)}): {members}"
+            + (f"; mass {fmt(g.mass_g, 0)} g" if g.mass_g else "")
         )
         for e in g.ground_evidence:
             lines.append(f"  - ground evidence: {e.text}")

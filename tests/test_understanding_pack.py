@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
@@ -75,6 +76,30 @@ def test_pack_has_the_understanding_file_and_overview_lines(step_files, tmp_path
     assert "Likely: " in pack and "KJ1" in pack
     assert (folder / "images" / "kinematics_iso.png").is_file()
     assert "05_understanding.md" in (folder / "00_READ_ME_FIRST.md").read_text(encoding="utf-8")
+
+
+def test_kinematics_report_explains_link_motion_and_joint_range_sources(analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.understanding.describe import understanding_markdown
+
+    report = deepcopy(analyses("arm_6_axis").report)
+    understanding = report.understanding
+    assert understanding is not None
+    joints = understanding.kinematics.joints
+    joints[0].range_deg_or_mm = (-170.0, 170.0)
+    joints[0].range_source = "designer"
+    joints[1].range_deg_or_mm = (-90.0, 110.0)
+    joints[1].range_source = "motion_check"
+
+    text = understanding_markdown(report)
+
+    assert "- L0 (fixed base):" in text
+    assert (
+        f"- {joints[0].child_link} (moves relative to {joints[0].parent_link} "
+        f"via {joints[0].id}, revolute):"
+    ) in text
+    assert "-170.0 to 170.0 deg (designer-specified limit)" in text
+    assert "-90.0 to 110.0 deg (collision-free sweep; not a mechanical limit)" in text
+    assert "unknown (no designer-specified limit)" in text
 
 
 def test_part_paragraphs_gain_role_and_process(analyses) -> None:  # type: ignore[no-untyped-def]

@@ -146,6 +146,10 @@ draft `robot.urdf`: link frames (parallel to the file's axes, joints at zero in 
 joint axes and origins, a DH-style table, and per-link mass, centre of mass and inertia from CAD
 volume and a density. All of it is marked as a draft needing human verification:
 
+- `05_understanding.md` identifies the ground link as the fixed base, groups the rigidly connected
+  part instances under their link IDs, and states which child link moves relative to each joint's
+  parent. Its joint table labels designer-provided ranges as limits, collision-check sweeps as
+  estimates (not mechanical limits), and missing limits as unknown;
 - masses are estimates, and absent when no material is set (pass `--material`);
 - masses of models that are hollow or simplified outer skins are not reliable; bodies with complex or
   free-form geometry (section 9) are listed in the warnings;
