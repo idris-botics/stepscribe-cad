@@ -97,6 +97,7 @@ def build_sections(
     images: list[str] | None = None,
     recon: dict[str, list[str]] | None = None,
     dims: dict[str, list[str]] | None = None,
+    notes: dict[str, dict[str, str]] | None = None,
 ) -> PackSections:
     """Render Level 0 / assembly core / Level 1 / Level 2 text for every part."""
     conns, rels = connections_by_part(report), relations_by_part(report)
@@ -107,7 +108,12 @@ def build_sections(
         p.id: env.get_template("part.md.j2")
         .render(
             c=level2_context(
-                p, rels.get(p.id), (recon or {}).get(p.id), report, (dims or {}).get(p.id)
+                p,
+                rels.get(p.id),
+                (recon or {}).get(p.id),
+                report,
+                (dims or {}).get(p.id),
+                (notes or {}).get(p.id),
             )
         )
         .rstrip()
@@ -132,6 +138,7 @@ def _assembly_core_text(report: Report) -> str:
     if not a["has_assembly"]:
         return ""
     lines = ["## Relations", *([f"- {r}" for r in a["relations"]] or ["- none found"])]
+    lines += ["", "## Mating features", *([f"- {m}" for m in a["mates"]] or ["- none found"])]
     lines += ["", "## Fastener shopping list", *([f"- {s}" for s in a["shopping"]] or ["- none"])]
     if a["placements"]:
         lines += [
@@ -292,7 +299,11 @@ def write_pack_build(
                 lines.append(f"Cross-sections unavailable ({type(exc).__name__}).")
         if lines:
             dims[ap.part.id] = lines
-    sections = build_sections(report, root_name, env, up, front, images_written, recon, dims)
+    from stepscribe.understanding.components import component_lines
+    from stepscribe.understanding.intent import intent_lines, parse_intent, resolve_notes
+
+    notes = resolve_notes(parse_intent(ctx), report)[0]
+    sections = build_sections(report, root_name, env, up, front, images_written, recon, dims, notes)
 
     def put(rel: str, text: str) -> None:
         (folder / rel).write_text(text, encoding="utf-8", newline="\n")
@@ -357,7 +368,12 @@ def write_pack_build(
     if ctx or qa:
         put(
             "04_design_context.md",
-            env.get_template("04_design_context.md.j2").render(ctx=ctx, qa=qa),
+            env.get_template("04_design_context.md.j2").render(
+                ctx=ctx,
+                qa=qa,
+                intent=intent_lines(parse_intent(ctx), report),
+                components=component_lines(ctx, report),
+            ),
         )
     header_args = {
         "name": root_name,

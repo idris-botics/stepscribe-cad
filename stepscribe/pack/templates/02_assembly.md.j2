@@ -25,6 +25,14 @@ _{{ a.hedge }}_
 - none found
 {% endfor %}
 
+## Mating features
+Pairs between parts within 2 mm: a groove or slot with something of the other part in it, and a pin in a bore. The class comes from the number only (clearance, transition within 0.01 mm, interference); it does not say a fit is good.
+{% for m in a.mates %}
+- {{ m }}
+{% else %}
+- none found
+{% endfor %}
+
 ## Fastener joints
 {% if a.hedge %}
 _{{ a.hedge }}_

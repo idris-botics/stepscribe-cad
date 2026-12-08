@@ -2,7 +2,7 @@
 
 This section is the designer's stated intent. It is not measured from the geometry.
 
-{% for key, value in ctx.items() if key != 'answers' %}
+{% for key, value in ctx.items() if key not in ('answers', 'joined', 'features', 'components') %}
 ## {{ key | replace('_', ' ') | capitalize }}
 {% if value is mapping %}
 {% for k, v in value.items() %}
@@ -17,6 +17,26 @@ This section is the designer's stated intent. It is not measured from the geomet
 {% endif %}
 
 {% endfor %}
+{% if intent is defined and intent %}
+## Stated about the design
+
+Not measured from the geometry. Notes are printed beside their feature in the part files.
+
+{% for row in intent %}
+- {{ row }}
+{% endfor %}
+
+{% endif %}
+{% if components is defined and components %}
+## Components inside the design
+
+These parts are not in the STEP file. Every number is the designer's; the checks use only these numbers and what was measured.
+
+{% for row in components %}
+- {{ row }}
+{% endfor %}
+
+{% endif %}
 {% if qa %}
 ## Questions the designer answered
 

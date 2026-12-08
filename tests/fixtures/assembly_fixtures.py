@@ -267,6 +267,54 @@ def nested_assembly(out: Path = FIXTURE_DIR) -> Path:
     return write_assembly(out / "nested_assembly.step", {"Finger": finger, "Base": base}, root)
 
 
+def _groove_base() -> Shape:
+    """A 40 x 30 x 10 base (z from -5 to 5) with a 0.5 wide, 20 long, 1 deep groove in the top face."""
+    return Box(40, 30, 10) - Pos(0, 0, 4.5) * Box(0.5, 20, 1.0001)
+
+
+def _ribbed_cover() -> Shape:
+    """A 40 x 30 x 3 cover sitting on the base (z from 5 to 8) with a 0.4 wide, 20 long, 1 high rib below it."""
+    return Pos(0, 0, 6.5) * Box(40, 30, 3) + Pos(0, 0, 4.5) * Box(0.4, 20, 1.0)
+
+
+def groove_rib_assembly(out: Path = FIXTURE_DIR) -> Path:
+    """Base with a 0.5 mm groove and a cover whose 0.4 mm rib is in it: 0.10 mm in all, 0.05 each side."""
+    root = Node(
+        "GrooveRib",
+        children=[Node("Base", "Base", Location()), Node("Cover", "Cover", Location())],
+    )
+    return write_assembly(
+        out / "groove_rib_assembly.step", {"Base": _groove_base(), "Cover": _ribbed_cover()}, root
+    )
+
+
+def groove_rib_far_assembly(out: Path = FIXTURE_DIR) -> Path:
+    """The same two parts with the cover lifted 5 mm: nothing faces anything."""
+    root = Node(
+        "GrooveRibFar",
+        children=[
+            Node("Base", "Base", Location()),
+            Node("Cover", "Cover", Pos(0, 0, 5)),
+        ],
+    )
+    return write_assembly(
+        out / "groove_rib_far_assembly.step",
+        {"Base": _groove_base(), "Cover": _ribbed_cover()},
+        root,
+    )
+
+
+def pin_in_hole_assembly(out: Path = FIXTURE_DIR) -> Path:
+    """A 4.00 mm through hole in a block and a 3.98 mm pin in it: diametral clearance 0.02."""
+    block = Box(30, 30, 10) - Cylinder(2.0, 12)
+    pin = Cylinder(1.99, 20)
+    root = Node(
+        "PinHole",
+        children=[Node("Block", "Block", Location()), Node("Pin", "Pin", Location())],
+    )
+    return write_assembly(out / "pin_in_hole_assembly.step", {"Block": block, "Pin": pin}, root)
+
+
 def generate_assemblies(out: Path = FIXTURE_DIR) -> dict[str, Path]:
     """Write all assembly fixtures; returns name -> path."""
     builders = (
@@ -282,6 +330,9 @@ def generate_assemblies(out: Path = FIXTURE_DIR) -> dict[str, Path]:
         pilot_thin_assembly,
         shaft_in_bearing_assembly,
         nested_assembly,
+        groove_rib_assembly,
+        groove_rib_far_assembly,
+        pin_in_hole_assembly,
     )
     from robot_fixtures import (
         arm_6_axis,
