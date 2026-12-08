@@ -143,3 +143,54 @@ def test_headline_features_are_capped() -> None:
     rows = headline_semantics(report)  # type: ignore[arg-type]
     assert len(rows) == HEADLINE_MAX + 1
     assert rows[-1].startswith("5 more kinds")
+
+
+# ------------------------------------------------------------------------------ T011: one stem, two inputs
+def _two_inputs_one_stem(step_files, tmp_path: Path) -> Path:  # type: ignore[no-untyped-def]
+    folder = tmp_path / "in"
+    folder.mkdir()
+    (folder / "a.step").write_bytes(step_files["cube_10"].read_bytes())
+    (folder / "a.stp").write_bytes(step_files["plate_4xM3"].read_bytes())
+    return folder
+
+
+def test_two_inputs_with_one_stem_get_two_packs(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    folder = _two_inputs_one_stem(step_files, tmp_path)
+    out = tmp_path / "out"
+    r = CliRunner().invoke(
+        app, ["pack", str(folder), "-o", str(out), "--no-images", "--no-timestamp"]
+    )
+    assert r.exit_code == 0, r.output
+    assert "a.stp: written as a_stp (another input has the same name)" in r.output
+    packs = sorted(p.name for p in out.glob("*_context_pack"))
+    assert packs == ["a_context_pack", "a_stp_context_pack"]
+    index = (out / "index.md").read_text(encoding="utf-8")
+    rows = [ln for ln in index.splitlines() if ln.startswith("| a.")]
+    assert len(rows) == 2 and "a_context_pack" in index and "a_stp_context_pack" in index
+    plate = json.loads((out / "a_stp_context_pack" / "data" / "report.json").read_text("utf-8"))
+    assert len(plate["parts"][0]["holes"]) == 4  # the plate was not overwritten by the cube
+
+
+def test_two_inputs_with_one_stem_get_two_reports(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    folder = _two_inputs_one_stem(step_files, tmp_path)
+    out = tmp_path / "out"
+    r = CliRunner().invoke(app, ["analyze", str(folder), "-o", str(out), "--no-timestamp"])
+    assert r.exit_code == 0, r.output
+    assert sorted(p.name for p in out.glob("*.report.json")) == [
+        "a.report.json",
+        "a_stp.report.json",
+    ]
+
+
+def test_output_names_keep_a_single_input_and_number_further_repeats(tmp_path: Path) -> None:
+    from stepscribe.batch import output_names
+
+    one = [tmp_path / "x" / "part.step"]
+    assert output_names(one) == {}  # a single input keeps its name
+    files = [
+        tmp_path / "a" / "part.step",
+        tmp_path / "b" / "part.step",  # same stem, same suffix: part_step is taken by nobody
+        tmp_path / "c" / "Part.STEP",  # same stem in another case
+        tmp_path / "d" / "other.step",
+    ]
+    assert output_names(files) == {files[1]: "part_step", files[2]: "Part_2"}

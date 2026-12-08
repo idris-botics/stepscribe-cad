@@ -31,8 +31,16 @@ def _set_name(label: TDF_Label, name: str) -> None:
     TDataStd_Name.Set_s(label, TCollection_ExtendedString(name))
 
 
-def write_assembly(path: Path, protos: dict[str, Shape], root: Node) -> Path:
-    """Write a STEP assembly: *protos* are shared prototypes, *root* the instance tree."""
+def write_assembly(
+    path: Path,
+    protos: dict[str, Shape],
+    root: Node,
+    proto_names: dict[str, str] | None = None,
+) -> Path:
+    """Write a STEP assembly: *protos* are shared prototypes, *root* the instance tree.
+
+    *proto_names* maps a prototype key to the name written in the file, so two prototypes can share a name.
+    """
     app = XCAFApp_Application.GetApplication_s()
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-CAF"))
     app.InitDocument(doc)
@@ -40,7 +48,7 @@ def write_assembly(path: Path, protos: dict[str, Shape], root: Node) -> Path:
     proto_labels: dict[str, TDF_Label] = {}
     for name, shape in protos.items():
         label = tool.AddShape(shape.wrapped, False)
-        _set_name(label, name)
+        _set_name(label, (proto_names or {}).get(name, name))
         proto_labels[name] = label
 
     def build(node: Node) -> TDF_Label:
