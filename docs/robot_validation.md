@@ -42,6 +42,35 @@ A valid file can still be rejected by, or behave oddly in, a physics simulator. 
 | R006 no `<visual>` geometry (info) | invisible in a viewer |
 | R007 masses are estimates (info) | stepscribe masses come from CAD volume and an assumed density |
 
+## Collision geometry: one mesh per link, or convex pieces
+
+`export --meshes` (and `pack --meshes`) writes one collision mesh per link. A physics engine commonly
+collides a mesh as its **convex hull**, so a hollow or L-shaped link then keeps other objects out of space
+it does not occupy. `--collision decompose` writes several convex pieces per link instead, one STL and one
+`<collision>` element each:
+
+```
+pip install 'stepscribe-cad[collision]'
+stepscribe export robot.step --meshes --collision decompose
+```
+
+* The pieces come from [CoACD](https://github.com/SarahWeiii/CoACD) (MIT, pinned, needs only numpy). A part
+  whose hull is at most 5 % larger than itself keeps that hull and is not given to it. A part is cut once,
+  however often it is placed. CoACD only gets closed tessellations, with its remeshing step off.
+* Limits, each named in `meshes/README.md` and the URDF header when it applies: 40 distinct parts are cut
+  in one export (those whose hulls waste the most space first), a link has at most 32 pieces and stays
+  within `--mesh-max-triangles`; beyond that neighbouring pieces are merged, and a merged piece fills the
+  space between what it joins. A piece wholly inside a larger one is left out.
+* The pieces are approximations: they can fill small hollows and bores, and curved faces are flattened.
+* It is slow. On the generated mini mobile manipulator (8 links) a pack with meshes took 2.5 s with one
+  mesh per link and about 2 minutes with pieces, on one 16-thread Windows machine. On the same model the
+  hulls of the single collision meshes of the two worst links enclosed 853 and 146 cm3 for 338 and 35 cm3
+  of parts; the hulls of their pieces enclosed 349 and 37 cm3.
+* A repeated run on one machine gave the same pieces. Across platforms the pieces have not been compared.
+* There is no wheel for macOS on Intel: the extra installs nothing there.
+
+Without the option nothing changes.
+
 ## Layer 2: cross-check with an optional library
 
 With the optional extra installed, MuJoCo does both layer-2 jobs. Its forward kinematics (link transforms) are compared with stepscribe's own (plain numpy, `stepscribe/robot_check/fk.py`) at the zero pose and at four fixed pseudo-random sets of joint values within the limits. A link that differs by more than 1e-6 m or 1e-6 rad is named (`X003`), and a library that rejects the file reports its own words (`X001`). The same MuJoCo also answers the readiness question (below).

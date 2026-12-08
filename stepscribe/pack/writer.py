@@ -199,6 +199,7 @@ def write_pack(
     meshes: bool = False,
     mesh_max_triangles: int = DEFAULT_MAX_TRIANGLES,
     mesh_visual_max_triangles: int | None = None,
+    mesh_collision: str = "single",
     image_set: str = "basic",
     image_max_side: int = 1200,
     folder: Path | None = None,
@@ -215,6 +216,7 @@ def write_pack(
         meshes=meshes,
         mesh_max_triangles=mesh_max_triangles,
         mesh_visual_max_triangles=mesh_visual_max_triangles,
+        mesh_collision=mesh_collision,
         image_set=image_set,
         image_max_side=image_max_side,
     ).folder
@@ -232,6 +234,12 @@ def _append_checks_block(report: Report, folder: Path) -> None:
         readme.write_text(text.rstrip("\n") + "\n\n" + block, encoding="utf-8", newline="\n")
     except Exception:  # noqa: BLE001 - the checks are an extra; the pack is complete without them
         return
+
+
+def _software_drawn() -> bool:
+    from stepscribe.render.raster import active_renderer
+
+    return active_renderer() == "numpy"
 
 
 def _unconnected_groups(report: Report) -> list[str]:
@@ -265,6 +273,7 @@ def write_pack_build(
     meshes: bool = False,
     mesh_max_triangles: int = DEFAULT_MAX_TRIANGLES,
     mesh_visual_max_triangles: int | None = None,
+    mesh_collision: str = "single",
     image_set: str = "basic",
     image_max_side: int = 1200,
 ) -> PackBuild:
@@ -334,6 +343,7 @@ def write_pack_build(
             up=up,
             front=front,
             has_images=bool(images_written),
+            software_drawn=bool(images_written) and _software_drawn(),
             image_set=image_set if images and is_extra_set(image_set) else None,
             sources=report.sources,
             frame_hedge=frame_hedge(report.warnings),
@@ -433,7 +443,12 @@ def write_pack_build(
             assert robot_dict is not None
             with timings.stage("meshes"):
                 link_meshes = write_link_meshes(
-                    analysis, robot_dict, folder, mesh_max_triangles, mesh_visual_max_triangles
+                    analysis,
+                    robot_dict,
+                    folder,
+                    mesh_max_triangles,
+                    mesh_visual_max_triangles,
+                    mesh_collision,
                 )
         urdf = urdf_text(report, link_meshes)
         if urdf is not None:

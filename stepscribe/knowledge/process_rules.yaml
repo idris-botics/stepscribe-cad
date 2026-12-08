@@ -101,18 +101,18 @@ context_keywords:
 min_wall_mm:
   fdm_3d_printed:
     value: 0.8
-    source: "https://formlabs.com/blog/minimum-wall-thickness-3d-printing/ (FDM: at least twice the nozzle diameter, 0.8 mm for a 0.4 mm nozzle)"
+    source: "Design guidance, not a standard: FDM at least twice the nozzle diameter, so 0.8 mm for a 0.4 mm nozzle"
   sla_or_sls_printed:
     value: 0.5
-    source: "https://formlabs.com/blog/minimum-wall-thickness-3d-printing/ (resin SLA: 0.5 mm for small parts; SLS from 1.0 mm, so 0.5 is the SLA-only floor)"
+    source: "Design guidance, not a standard: resin SLA about 0.5 mm for small parts; SLS from 1.0 mm, so 0.5 is the SLA-only floor"
   cnc_milled:
     value: 0.8
-    source: "https://hubs.com/knowledge-base/how-design-parts-cnc-machining (recommended minimum 0.8 mm for metals, 1.5 mm for plastics)"
+    source: "Design guidance, not a standard: recommended minimum 0.8 mm for metals, 1.5 mm for plastics"
   # sheet_metal, laser_or_waterjet, cnc_turned, injection_molded: TODO: verify (no sourced value yet)
 
 min_wall_plastic_cnc_mm:
   value: 1.5
-  source: "https://hubs.com/knowledge-base/how-design-parts-cnc-machining"
+  source: "Design guidance, not a standard: recommended minimum 1.5 mm for plastics in CNC machining"
 
 # Hole edge distance as a multiple of the hole diameter (Phase 2 rule 7.7); process-dependent.
 edge_distance_factor:

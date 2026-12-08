@@ -94,9 +94,14 @@ def rendering_ok() -> bool:
     return done.returncode == 0
 
 
+def vtk_required() -> bool:
+    """True when ``STEPSCRIBE_RENDERER=vtk`` rules out the built-in software renderer."""
+    return os.environ.get("STEPSCRIBE_RENDERER", "").strip().lower() == "vtk"
+
+
 def rendering_message() -> str | None:
     """A sentence for the web page when images cannot be drawn, else None."""
-    if rendering_ok():
+    if not vtk_required() or rendering_ok():
         return None
     return (
         "Images cannot be drawn on this computer (no usable OpenGL), so packs are written "
@@ -150,6 +155,28 @@ def _occt_check(version: str | None) -> Check:
     return Check(name, "ok", f"OCCT {version}")
 
 
+def _rendering_check(vtk_draws: bool) -> Check:
+    if vtk_draws:
+        return Check("Rendering", "ok", "off-screen drawing works")
+    fix = (
+        "Linux: apt install xvfb libgl1-mesa-dri and run under xvfb-run -a; "
+        "Windows/macOS: update the graphics driver; "
+    )
+    if vtk_required():
+        return Check(
+            "Rendering",
+            "warn",
+            "off-screen drawing does not work here; packs are written without images",
+            fix + "or unset STEPSCRIBE_RENDERER; or pass --no-images",
+        )
+    return Check(
+        "Rendering",
+        "warn",
+        "VTK cannot draw here; images are drawn by the built-in software renderer",
+        fix + "nothing is needed if the images look right",
+    )
+
+
 def run_checks(probe: Probe | None = None) -> list[Check]:
     """Every check, in the order they are shown."""
     p = probe or default_probe()
@@ -189,17 +216,7 @@ def run_checks(probe: Probe | None = None) -> list[Check]:
         )
     )
 
-    out.append(
-        Check("Rendering", "ok", "off-screen drawing works")
-        if p.rendering()
-        else Check(
-            "Rendering",
-            "warn",
-            "off-screen drawing does not work here; packs are written without images",
-            "Linux: apt install xvfb libgl1-mesa-dri and run under xvfb-run -a; "
-            "Windows/macOS: update the graphics driver; or pass --no-images",
-        )
-    )
+    out.append(_rendering_check(p.rendering()))
 
     info = p.cache()
     where = f"{info['path']} ({info['entries']} entries, {info['bytes'] / 1024**2:.1f} MB)"

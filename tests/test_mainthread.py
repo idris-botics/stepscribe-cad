@@ -121,7 +121,7 @@ def test_a_stop_while_working_frees_the_thread_that_waits(forced: None) -> None:
 def test_drawing_from_a_side_thread_without_a_server_is_reported_as_unavailable(
     forced: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(raster, "rendering_available", lambda: True)
+    monkeypatch.setattr(raster, "vtk_available", lambda: True)  # VTK, which needs the main thread
     got: list[BaseException] = []
 
     def draw() -> None:

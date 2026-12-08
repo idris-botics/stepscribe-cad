@@ -29,9 +29,24 @@ Measured by exporting the 76 generated test models and one real assembly with 2.
 | `uid` on every part and instance (`P-3f9a1c2b`, `P-3f9a1c2b#2`), beside `PRT` and `INS` | see [uid.md](uid.md), which says when a `uid` can change |
 | `web_to_next_hole_mm` on holes; contact kind `overlap`; `role`, `facing`, `opens_toward` on cut-outs; `inside` on housings; `assembly.mates`, `assembly.joins` | `report.json` |
 | `data/bom.csv` | exports and packs of assemblies |
+| Geometric tolerances and datums the file states, on their faces (repeated, not checked) | part files and `report.json`, only for such files |
 | "Checks run on this result" | end of `00_READ_ME_FIRST.md`. These are internal consistency checks: a pass means no contradiction was found, not that a value is right |
 | Sections: Dimensions, Mating features, Inside, Assembly order, centre of volume (when the mass is not known) | pack Markdown |
 | Commands `diff`, `verify`; options `--include`, `--no-cache` | command line |
+
+### Convex collision pieces, only when asked
+
+`--meshes --collision decompose` (optional extra `stepscribe-cad[collision]`) writes several collision STL files and
+`<collision>` elements per link. Without the option `robot.urdf` and `meshes/` are as before.
+
+### Images where there were none
+Where VTK cannot draw (no usable OpenGL), packs now have images, drawn by the built-in software renderer; the read-me
+says so. `STEPSCRIBE_RENDERER=vtk` gives the old behaviour.
+
+### Order and sign in the symmetry data
+Mirror-plane normals and symmetry axis directions in `report.json` are now written with their largest component positive,
+and listed by direction, so that platforms agree. Some change sign or place against 2.1.0; the planes and axes are the
+same ones.
 
 ### Wording that changed
 - Symmetry says what was tested: "at least 5 mirror plane(s)", "axisymmetric about Z", "at least 12-fold".
@@ -65,9 +80,9 @@ on a GitHub macOS runner. 2.2 keeps the main thread free for drawing there. User
 - The action pins bumped in their own pull request.
 
 ## Release candidate: open points before `v2.2.0rc1`
-1. A tag `v2.2.0rc1` runs `release.yml`, which publishes to PyPI and creates a GitHub release. The GitHub release job
-   does not mark anything as a pre-release, so a candidate would be shown as the latest release. The job needs
-   `prerelease:` set from the tag, which is a workflow change for the owner to review.
+1. A tag `v2.2.0rc1` runs `release.yml`, which publishes to PyPI and creates a GitHub release. The GitHub release is
+   marked as a pre-release from the tag (`rc`, `a`, `b`, `dev`), so a candidate is not shown as the latest release. This
+   is a workflow change: it needs the owner's review before it reaches main.
 2. `check_release.py` wants the same version string in the package, `plugin.json` and the marketplace entry. Decide
    whether the plugin manifests may carry `2.2.0rc1`, which is not the semantic-versioning form.
 3. PyPI never allows a version to be uploaded twice: a wrong candidate means `rc2`.

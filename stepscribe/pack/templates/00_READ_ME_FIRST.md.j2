@@ -28,11 +28,11 @@ Part and assembly names come from the STEP file and are labels only. They are no
 - **Units:** millimetres, degrees, mm², mm³, grams.
 - **Coordinate system:** up axis is {{ up }}, front axis is {{ front }}. Directions are given as unit vectors (x, y, z).
 - **IDs:** PRT = part, INS = placed part, H = hole, P = hole pattern, J = fastener joint, C = contact, R = relation, S = slot, PK = pocket, B = boss, FL = fillet, CH = chamfer. Face IDs are F0001 and so on.
-- **Facts versus guesses:** statements without a prefix are measured facts. Statements that start with "Likely:" are inferences; the number in brackets is a confidence from 0 to 1 and the reason follows.
+- **Facts versus guesses:** statements without a prefix are measured or computed from the geometry, not guessed; a value called an estimate is a sampled one. Statements that start with "Likely:" are inferences; the number in brackets is a confidence from 0 to 1 and the reason follows.
 - **Hole axis:** the direction vector of a hole points into the material from the entry face. Position is the centre of the entry circle.
 - **Symbols:** Ø diameter, ↧ depth, ⌴ counterbore, ⌵ countersink, THRU through the whole part.
 - **Edge distance:** the wall left between a hole and the nearest outer boundary.
-- **Images:** {% if has_images %}labels on the images use the same IDs as the text.{% if image_set %} Image set: {{ image_set }}. `images/INDEX.md` lists each extra image, what it shows, the IDs on it and the text it pairs with.{% endif %}{% else %}none were rendered for this pack.{% endif %}{% if images_not_drawn %}
+- **Images:** {% if has_images %}labels on the images use the same IDs as the text.{% if software_drawn %} They were drawn by the built-in software renderer, not by VTK.{% endif %}{% if image_set %} Image set: {{ image_set }}. `images/INDEX.md` lists each extra image, what it shows, the IDs on it and the text it pairs with.{% endif %}{% else %}none were rendered for this pack.{% endif %}{% if images_not_drawn %}
   Images not drawn ({{ images_not_drawn|length }}): {% for w in images_not_drawn %}{{ w }}{% if not loop.last %}; {% endif %}{% endfor %}. The rest of the pack is complete; `images/INDEX.md` lists them too.{% endif %}
 {% if unconnected_groups %}
 - **Rigid groups no joint reaches:** {{ unconnected_groups|length }} rigid group(s) ({{ unconnected_groups[:12]|join(', ') }}{% if unconnected_groups|length > 12 %}, ...{% endif %}) have no joint that connects them to the base link, so `robot.urdf` (one tree) leaves them out on purpose. `robot.json` lists all of them with mass and centre of mass.

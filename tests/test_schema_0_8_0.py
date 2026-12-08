@@ -21,6 +21,7 @@ ADDED = {
     "Hole": ["web_to_next_hole_mm"],
     "Cutout": ["role", "facing", "opens_toward"],
     "AssemblyInfo": ["mates", "joins"],
+    "StepData": ["tolerances", "datums"],
 }
 
 
@@ -41,7 +42,7 @@ def test_every_added_field_is_in_the_schema_listed_in_the_document_and_optional(
             assert f"`{model}.{name}`" in DOC or f"`{name}`" in DOC, (
                 f"{model}.{name} is not in the document"
             )
-    for new_def in ("Mate", "PartJoin", "InsideFacts"):
+    for new_def in ("Mate", "PartJoin", "InsideFacts", "PmiTolerance", "PmiDatum"):
         assert new_def in DEFS
 
 
