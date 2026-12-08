@@ -532,3 +532,26 @@ def test_two_zip_folders_with_one_file_name_are_renamed_and_the_pack_says_so(
     )
     r2 = analyze_full(z2, AnalyzeOptions(no_timestamp=True)).report
     assert [(s.name, s.sha256) for s in r2.sources] == [(s.name, s.sha256) for s in r.sources]
+
+
+def test_a_zip_member_with_a_colon_is_refused_or_a_plain_file_inside_the_folder(
+    tmp_path: Path,
+) -> None:
+    """T027 / V04. On Windows ``a:b`` could name an alternate data stream; it must never write one.
+
+    Refused ("unsafe path") or extracted as an ordinary file inside the work folder: both are fine; nothing
+    may land outside it.
+    """
+    z = make_zip(
+        tmp_path / "colon.zip", {"sub/a:b.step": b"ISO-10303-21;", "ok.step": b"ISO-10303-21;"}
+    )
+    work = tmp_path / "work"
+    try:
+        got = safe_extract_zip(z, work, InputLimits())
+    except InputError as exc:
+        assert "unsafe path" in str(exc)
+        # (files that sort before the refused member may already be written: the work folder is temporary)
+    else:
+        root = work.resolve()
+        assert got and all(p.is_file() and root in p.resolve().parents for p in got)
+    assert [p for p in tmp_path.iterdir() if p.name not in {"colon.zip", "work"}] == []
