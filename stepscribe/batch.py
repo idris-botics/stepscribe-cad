@@ -34,6 +34,7 @@ class Job:
     out_name: str | None = (
         None  # the name for the outputs when another input has the same file name
     )
+    no_cache: bool = False  # export: make it again even if the same export is on disk
 
 
 def _out_stem(job: Job) -> str:
@@ -75,6 +76,14 @@ def options_from_dict(d: dict[str, Any]) -> AnalyzeOptions:
     return AnalyzeOptions(**d)
 
 
+def _moving_joints(report: Any) -> int:
+    """Revolute and prismatic joints of the kinematic model (0 when there is no understanding)."""
+    u = report.understanding
+    if u is None:
+        return 0
+    return sum(1 for j in u.kinematics.joints if j.kind in ("revolute", "prismatic"))
+
+
 def _summarise(
     path: str, report: Any, status: str, pack_dir: str | None, seconds: float
 ) -> dict[str, Any]:
@@ -88,6 +97,7 @@ def _summarise(
         "parts": len(report.parts),
         "holes": sum(len(p.holes) for p in report.parts),
         "joints": len(a.fasteners) if a else 0,
+        "moving_joints": _moving_joints(report),
         "relations": len(a.relations) if a else 0,
         "mass_g": None if mass is None else round(mass, 2),
         "warnings": len(report.warnings) + sum(len(p.warnings) for p in report.parts),
@@ -196,8 +206,12 @@ def _export_file(job: Job, opts: AnalyzeOptions, tracker: Tracker, start: float)
     from stepscribe.models.schema import Report
 
     extra = dict(job.export)
-    hit = cached_export(
-        job.path, job.out_dir, opts, job.context_file, out_name=job.out_name, **extra
+    hit = (
+        None
+        if job.no_cache
+        else cached_export(
+            job.path, job.out_dir, opts, job.context_file, out_name=job.out_name, **extra
+        )
     )
     result = hit or export(
         job.path,
@@ -207,13 +221,16 @@ def _export_file(job: Job, opts: AnalyzeOptions, tracker: Tracker, start: float)
         images=job.images,
         tracker=tracker,
         out_name=job.out_name,
+        use_cache=not job.no_cache,
         **extra,
     )
     report = Report.model_validate_json(
         (Path(result.folder) / "data" / "report.json").read_text(encoding="utf-8")
     )
     tracker.finish("exported")
-    return _summarise(job.path, report, "ok", result.folder, time.time() - start)
+    row = _summarise(job.path, report, "ok", result.folder, time.time() - start)
+    row["reused"] = bool(result.cached)  # the export on disk was kept, not made again
+    return row
 
 
 def _worker(job: Job, queue: Any) -> None:

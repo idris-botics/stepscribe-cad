@@ -85,7 +85,7 @@ def _local_face_boxes(geom: PartGeom) -> np.ndarray:
     Conservative: a face's true surface lies inside its box, so box tests never discard a
     face that could be the nearest one.
     """
-    from stepscribe.render.tessellate import tessellate
+    from stepscribe.geometry.tessellate import tessellate
 
     mesh = tessellate(geom, with_edges=False)
     n = len(geom.table.faces)

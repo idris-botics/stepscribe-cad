@@ -129,17 +129,19 @@ def _entry(label: TDF_Label) -> str:
     return str(entry.ToCString())
 
 
-def read_dimensions(doc_main: TDF_Label) -> list[RawDimension]:
-    """Every dimension of the file with the faces it refers to (PMI)."""
+def read_dimensions(doc_main: TDF_Label) -> tuple[list[RawDimension], int]:
+    """Every dimension of the file with the faces it refers to (PMI), and how many could not be read."""
     tool = XCAFDoc_DocumentTool.DimTolTool_s(doc_main)
     labels = Sequence_TDF_Label()
     tool.GetDimensionLabels(labels)
     out: list[RawDimension] = []
+    unreadable = 0
     for i in range(1, min(labels.Length(), MAX_DIMENSIONS) + 1):
         label = labels.Value(i)
         try:
             obj = XCAFDoc_Dimension.Set_s(label).GetObject()
-        except Exception:  # noqa: BLE001 - a dimension that cannot be read is skipped
+        except Exception:  # noqa: BLE001 - a dimension that cannot be read is skipped, and counted
+            unreadable += 1
             continue
         first, second = Sequence_TDF_Label(), Sequence_TDF_Label()
         XCAFDoc_DimTolTool.GetRefShapeLabel_s(label, first, second)
@@ -161,4 +163,4 @@ def read_dimensions(doc_main: TDF_Label) -> list[RawDimension]:
                 owner,
             )
         )
-    return out
+    return out, unreadable

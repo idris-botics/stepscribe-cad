@@ -297,3 +297,89 @@ def test_release_check_rejects_an_oversized_sdist(tmp_path: Path) -> None:
     with tarfile.open(big, "w:gz") as tf:
         tf.add(payload, arcname="stepscribe_cad-9.9.9/LICENSE")
     assert any("MB" in p and "limit" in p for p in problems_for(big))
+
+
+# ------------------------------------------------------------------------------ T019: help keeps the extras
+def test_help_keeps_the_extras() -> None:
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    out = CliRunner().invoke(app, ["mcp", "--help"])
+    assert out.exit_code == 0
+    assert "stepscribe-cad[mcp]" in " ".join(out.output.split())
+    assert "analysis tools only read your files" in " ".join(out.output.split())
+
+
+def test_every_bracketed_word_of_every_command_doc_reaches_the_help() -> None:
+    """Rich reads [word] as markup and drops it; a command that names an extra must still show it."""
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    runner = CliRunner()
+    checked = 0
+    for info in app.registered_commands:
+        doc = info.callback.__doc__ or ""  # type: ignore[union-attr]
+        words = re.findall(r"\[(\w+)\]", doc)
+        name = info.name or info.callback.__name__.replace("_", "-")  # type: ignore[union-attr]
+        res = runner.invoke(app, [name, "--help"])
+        assert res.exit_code == 0, (name, res.output)
+        flat = " ".join(res.output.split())
+        for word in words:
+            assert f"[{word}]" in flat, (name, word)
+            checked += 1
+    assert checked >= 1  # the mcp command at least
+
+
+# ------------------------------------------------------------------------------ T029: the summary table and the empty file
+def _pack(step_files, name: str, tmp_path, *extra: str):  # type: ignore[no-untyped-def]
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    return CliRunner().invoke(
+        app,
+        [
+            "pack",
+            str(step_files[name]),
+            "-o",
+            str(tmp_path),
+            "--no-images",
+            "--no-timestamp",
+            *extra,
+        ],
+        env={"COLUMNS": "200"},  # wide enough for every column name
+    )
+
+
+def test_summary_table_names_both_joint_counts(step_files, tmp_path, analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.batch import _moving_joints
+
+    res = _pack(step_files, "two_link_arm", tmp_path)
+    assert res.exit_code == 0, res.output
+    flat = " ".join(res.output.split())
+    assert "fastener" in flat and "moving" in flat  # the two counts have their own columns
+    assert (
+        _moving_joints(analyses("two_link_arm").report) > 0
+    )  # and the second one is not 0 for an arm
+    assert _moving_joints(analyses("cube_10").report) == 0  # a single part has none
+
+
+def test_no_material_hint(step_files, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    res = _pack(step_files, "cube_10", tmp_path)
+    assert "mass unknown: pass --material" in " ".join(res.output.split())
+    with_material = _pack(step_files, "cube_10", tmp_path / "m", "--material", "alu")
+    assert "mass unknown" not in with_material.output
+
+
+def test_empty_file_message(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    empty = tmp_path / "empty.step"
+    empty.write_bytes(b"")
+    res = CliRunner().invoke(app, ["analyze", str(empty), "-o", str(tmp_path / "out")])
+    assert res.exit_code == 1
+    assert "empty.step: the file is empty" in " ".join(res.output.split())

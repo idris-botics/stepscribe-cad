@@ -233,3 +233,54 @@ def test_two_inputs_with_one_stem_get_two_exports(step_files, tmp_path: Path) ->
         (out / "a_stp_stepscribe" / "pack" / "data" / "report.json").read_text(encoding="utf-8")
     )
     assert len(report["parts"][0]["holes"]) == 4  # the plate, not the cube
+
+
+# ------------------------------------------------------------------------------ one export at a time per folder (audit V06)
+def test_the_lock_is_released_after_an_export(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    export(step_files["cube_10"], tmp_path, AnalyzeOptions(no_timestamp=True), images=False)
+    assert list(tmp_path.glob(".*.lock")) == []
+
+
+def test_a_second_export_gives_up_with_a_clear_message_when_the_folder_stays_busy(  # type: ignore[no-untyped-def]
+    step_files, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(exporter, "LOCK_WAIT_S", 0.5)
+    (tmp_path / ".cube_10_stepscribe.lock").write_text("1")  # another export holds it
+    with pytest.raises(exporter.ExportBusy, match="already writing"):
+        export(step_files["cube_10"], tmp_path, AnalyzeOptions(no_timestamp=True), images=False)
+    assert (tmp_path / ".cube_10_stepscribe.lock").exists()  # not ours to remove
+
+
+def test_a_lock_left_by_a_killed_run_is_taken_over(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    import os
+    import time
+
+    lock = tmp_path / ".cube_10_stepscribe.lock"
+    lock.write_text("1")
+    old = time.time() - exporter.LOCK_STALE_S - 60
+    os.utime(lock, (old, old))
+    result = export(
+        step_files["cube_10"], tmp_path, AnalyzeOptions(no_timestamp=True), images=False
+    )
+    assert Path(result.folder).is_dir() and not lock.exists()
+
+
+def test_two_exports_at_once_both_succeed_and_leave_no_error_log(
+    step_files, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    import subprocess
+    import sys
+
+    cmd = [sys.executable, "-m", "stepscribe", "export", str(step_files["cube_10"]), "-o", str(tmp_path / "out"),
+           "--no-timestamp", "--no-images", "--no-cache"]  # fmt: skip
+    procs = [
+        subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8"
+        )
+        for _ in range(3)
+    ]
+    outputs = [(p.communicate(timeout=600)[0], p.returncode) for p in procs]
+    assert all(code == 0 for _o, code in outputs), outputs
+    assert list((tmp_path / "out").glob("stepscribe_error_*.log")) == []
+    assert list((tmp_path / "out").glob(".*.lock")) == []
+    assert (tmp_path / "out" / "cube_10_stepscribe" / "data" / "report.json").is_file()

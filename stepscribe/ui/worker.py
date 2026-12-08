@@ -8,6 +8,7 @@ import json
 import tempfile
 import time
 from pathlib import Path
+from queue import Empty as QueueEmpty
 from typing import Any
 
 from stepscribe.assembly.file_frames import frame_hedge
@@ -239,7 +240,7 @@ def session_loop(
     while True:
         try:
             cmd = cmd_q.get(timeout=5)
-        except Exception:  # noqa: BLE001 - queue.Empty
+        except QueueEmpty:
             idle += 5
             if idle >= idle_s or (parent is not None and not parent.is_alive()):
                 return  # nobody is using the session, or the server is gone

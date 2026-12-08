@@ -122,6 +122,25 @@ def file_digest(path: str | Path) -> str:
     return _digests[memo]
 
 
+_knowledge_digest: str | None = None
+
+
+def knowledge_digest() -> str:
+    """sha256 over the knowledge tables (``stepscribe/knowledge/*.yaml``): file names and bytes, in sorted order.
+
+    The tables decide results (screw sizes, roles, process rules, weak-spot rules), so a changed table must
+    never be answered with an old result. Read once per process: the files do not change during a run.
+    """
+    global _knowledge_digest
+    if _knowledge_digest is None:
+        h = hashlib.sha256()
+        for f in sorted((Path(__file__).parent / "knowledge").glob("*.yaml"), key=lambda q: q.name):
+            h.update(f.name.encode() + b"\0")
+            h.update(f.read_bytes())
+        _knowledge_digest = h.hexdigest()
+    return _knowledge_digest
+
+
 def cache_key(
     path: str | Path | Sequence[str | Path],
     options: AnalyzeOptions,
@@ -144,6 +163,7 @@ def cache_key(
     if context:
         h.update(file_digest(context).encode())
     h.update(f"{__version__}|{SCHEMA_VERSION}".encode())
+    h.update(knowledge_digest().encode())
     return h.hexdigest()
 
 

@@ -365,3 +365,98 @@ def test_the_schema_keeps_the_new_fields_optional(plain) -> None:  # type: ignor
     again = Report.model_validate(data)
     assert again.parts[0].mass.designer_mass.given_g == 12.5  # type: ignore[union-attr]
     assert json.loads(report_to_json(again))["parts"][0]["mass"]["designer_mass"]["used"] is True
+
+
+# ------------------------------------------------------------------------------ T013: a named material is never guessed over
+def _frame(tmp_path: Path) -> Path:
+    from assembly_fixtures import Node, write_assembly
+    from build123d import Box, Location
+
+    return write_assembly(
+        tmp_path / "frame.step",
+        {"frame_steel": Box(20, 20, 10)},
+        Node("Frame", children=[Node("F", "frame_steel", Location())]),
+    )
+
+
+def test_an_unknown_material_is_not_replaced_by_the_name(tmp_path: Path) -> None:
+    opts = AnalyzeOptions(material="titanium", no_timestamp=True, understanding=False)
+    part = analyze_full(_frame(tmp_path), opts).report.parts[0]
+    assert part.name == "frame_steel"
+    assert part.mass.mass_g is None and part.mass.material_source == "none"
+    assert "material 'titanium' is not a known keyword; mass left unknown" in part.warnings
+
+
+def test_no_material_still_guesses_from_the_name(tmp_path: Path) -> None:
+    opts = AnalyzeOptions(no_timestamp=True, understanding=False)
+    part = analyze_full(_frame(tmp_path), opts).report.parts[0]
+    assert part.mass.material_source == "name_guess" and part.mass.mass_g is not None
+
+
+def test_an_unknown_part_material_is_not_replaced_by_the_name(tmp_path: Path) -> None:
+    opts = AnalyzeOptions(no_timestamp=True, understanding=False)
+    opts.extra["part_materials"] = {"frame_steel": "unobtainium"}
+    part = analyze_full(_frame(tmp_path), opts).report.parts[0]
+    assert part.mass.mass_g is None and part.mass.material_source == "none"
+    assert "material 'unobtainium' is not a known keyword; mass left unknown" in part.warnings
+
+
+def test_a_known_material_still_wins_over_the_name(tmp_path: Path) -> None:
+    opts = AnalyzeOptions(material="alu", no_timestamp=True, understanding=False)
+    part = analyze_full(_frame(tmp_path), opts).report.parts[0]
+    assert part.mass.material_source == "user" and part.mass.density_g_cm3 == pytest.approx(
+        2.70, abs=0.05
+    )
+
+
+# ------------------------------------------------------------------------------ T026: parts entries and multi-solid parts
+def _multi(step_files, ctx):  # type: ignore[no-untyped-def]
+    from stepscribe.pack.design_context import apply_context
+
+    opts = AnalyzeOptions(no_timestamp=True, understanding=False)
+    apply_context(opts, ctx)
+    return analyze_full(step_files["multi_solid"], opts).report
+
+
+def test_a_material_for_the_part_applies_to_every_body(step_files) -> None:  # type: ignore[no-untyped-def]
+    report = _multi(step_files, {"parts": {"multi_solid": {"material": "steel"}}})
+    assert [p.name for p in report.parts] == ["multi_solid_body1", "multi_solid_body2"]
+    assert all(p.mass.material_source == "user" and p.mass.mass_g for p in report.parts)
+    assert all(p.mass.material_assumed == "steel" for p in report.parts)
+
+
+def test_a_body_can_still_have_its_own_material(step_files) -> None:  # type: ignore[no-untyped-def]
+    ctx = {
+        "parts": {
+            "multi_solid": {"material": "steel"},
+            "multi_solid_body2": {"material": "alu"},  # the exact name wins
+        }
+    }
+    one, two = _multi(step_files, ctx).parts
+    assert one.mass.material_assumed == "steel" and two.mass.material_assumed == "alu"
+
+
+def test_a_mass_for_a_multi_body_part_is_not_split_silently(step_files) -> None:  # type: ignore[no-untyped-def]
+    report = _multi(step_files, {"parts": {"multi_solid": {"mass_g": 100}}})
+    assert all(
+        p.mass.material_source != "designer_mass" for p in report.parts
+    )  # the bodies are unchanged
+    note = next(w for w in report.warnings if "gives mass_g for 'multi_solid'" in w)
+    assert "2 bodies" in note and "multi_solid_body1, multi_solid_body2" in note
+
+
+def test_a_mass_for_one_body_still_works(step_files) -> None:  # type: ignore[no-untyped-def]
+    report = _multi(step_files, {"parts": {"multi_solid_body1": {"mass_g": 100}}})
+    one, two = report.parts
+    assert (
+        one.mass.material_source == "designer_mass" and two.mass.material_source != "designer_mass"
+    )
+    assert not any("gives mass_g" in w for w in report.warnings)
+
+
+def test_base_name_strips_only_a_trailing_body_number() -> None:
+    from stepscribe.analysis import base_name
+
+    assert base_name("plate_body2") == "plate" and base_name("plate_body12") == "plate"
+    assert base_name("plate") == "plate" and base_name("body_plate") == "body_plate"
+    assert base_name("plate_body") == "plate_body" and base_name("plate_body2_x") == "plate_body2_x"

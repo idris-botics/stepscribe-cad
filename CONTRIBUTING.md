@@ -19,6 +19,8 @@ mypy
 
 `python scripts/run_tests.py [pytest arguments]` runs pytest with one progress bar (percent, failures so far, time left) instead of dots. The full suite takes about 25 minutes. For a fast local run use `pytest -m "not slow"`: it skips the 40 slowest tests (listed in `tests/slow_tests.txt`, over half of a full run's time). CI and releases run everything; `tests/test_slow_list.py` fails if a listed test is renamed or removed.
 
+`python scripts/bench.py` times the stages of five fixtures (three runs each, in fresh processes with an empty cache) and appends one JSON line per run to `bench.jsonl`, then prints the median total and the slowest stage of each. Use `--fixtures NAME ...`, `--repeat N`, `--out FILE`, `--images` for a pass with images, `--stamp` to add the time of day. Run it before and after a change that should be faster or slower and compare the two files; it never fails on a threshold, since timing on a shared machine is noisy.
+
 The agent skill lives in `skills/stepscribe/`. After changing it run `python scripts/sync_skills.py` to update the copies in `plugins/` and `.github/skills/` and the skill zip (CI fails if they differ). `python scripts/check_release.py` checks that the package, plugin and marketplace share one version.
 
 Rules the code follows: no network or LLM calls in the core, deterministic output, every number sourced from the STEP file, tests for new behaviour, full typing (mypy strict). Third-party STEP files stay out of the repository (`robot_steps/` is gitignored).

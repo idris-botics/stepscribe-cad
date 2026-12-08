@@ -60,21 +60,68 @@ MATERIAL_KEYWORDS: dict[str, float] = {
 MATERIAL_ALIASES: dict[str, tuple[str, ...]] = {"alu": ("aluminium", "aluminum")}
 
 
+# A part name with one of these words is hardware or a purchased part, not a body made of the material that
+# the name also holds ("Nylon_Lock_Nut", "ABS_sensor_bracket"): no material is guessed from it.
+NOT_A_MATERIAL_BODY_WORDS: frozenset[str] = frozenset(
+    {
+        "nut",
+        "bolt",
+        "screw",
+        "washer",
+        "bearing",
+        "sensor",
+        "card",
+        "insert",
+        "lock",
+        "cage",
+        "spring",
+        "motor",
+        "servo",
+        "cable",
+        "connector",
+    }
+)
+
+
+def _words(text: str) -> list[str]:
+    """Lower-case words of *text*: split on spaces, punctuation, underscores and camelCase."""
+    import re
+
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)
+    return [w for w in re.split(r"[^a-z0-9]+", spaced.lower()) if w]
+
+
+def _keywords_in(words: list[str]) -> list[str]:
+    found = []
+    for key in sorted(MATERIAL_KEYWORDS):
+        names = {key, *MATERIAL_ALIASES.get(key, ())}
+        if any(w in names or w.rstrip("0123456789") in names for w in words):
+            found.append(key)
+    return found
+
+
 def material_keyword(text: str) -> str | None:
     """The material keyword named in *text*, matched as whole words ("plate" is not "pla").
 
     Words are split on spaces, punctuation, underscores and camelCase; a trailing grade number
     is allowed ("alu6061").  Returns the key of ``MATERIAL_KEYWORDS`` or None.
     """
-    import re
+    found = _keywords_in(_words(text))
+    return found[0] if found else None
 
-    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)
-    words = [w for w in re.split(r"[^a-z0-9]+", spaced.lower()) if w]
-    for key in sorted(MATERIAL_KEYWORDS):
-        names = {key, *MATERIAL_ALIASES.get(key, ())}
-        if any(w in names or w.rstrip("0123456789") in names for w in words):
-            return key
-    return None
+
+def material_from_part_name(name: str) -> str | None:
+    """The material a part *name* states, when it states one and only one, and the part is not hardware.
+
+    Used only to guess a density from a part name. None for a name with two material words
+    ("steel_ball_nylon_cage") or with a hardware word ("Nylon_Lock_Nut_M3"). A material the designer typed
+    goes through :func:`material_keyword`, which is not this rule.
+    """
+    words = _words(name)
+    found = _keywords_in(words)
+    if len(found) != 1 or any(w in NOT_A_MATERIAL_BODY_WORDS for w in words):
+        return None
+    return found[0]
 
 
 # --- features ---------------------------------------------------------------
