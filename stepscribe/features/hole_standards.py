@@ -82,10 +82,14 @@ def _candidates() -> list[tuple[str, str, str, float, str, float | None]]:
     return rows
 
 
-def match_standards(diameter_mm: float, counterbore_mm: float | None = None) -> list[StandardMatch]:
+def match_standards(
+    diameter_mm: float, counterbore_mm: float | None = None, *, is_through: bool = True
+) -> list[StandardMatch]:
     """Top matches for a hole diameter; confidence = max(0, 1 - |dev| / 0.15 mm).
 
     A counterbore equal to the same size's ISO 4762 counterbore boosts confidence by 0.2.
+    A blind hole is never a screw clearance hole (a screw does not pass through it), so a clearance fit is
+    offered only for a through hole, or for a hole with a counterbore; tap drills are offered either way.
     """
     metric = load_table("screws_iso_metric.yaml")["sizes"]
     found: list[StandardMatch] = []
@@ -93,6 +97,8 @@ def match_standards(diameter_mm: float, counterbore_mm: float | None = None) -> 
         dev = diameter_mm - value
         conf = max(0.0, 1.0 - abs(dev) / config.STANDARD_MATCH_SCALE)
         if conf <= config.STANDARD_MATCH_MIN_CONF:
+            continue
+        if fit.startswith("clearance") and not is_through and counterbore_mm is None:
             continue
         evidence = (
             f"Ø{diameter_mm:.2f} vs {label} Ø{value:.2f} for {designation} (dev {dev:+.2f} mm)"

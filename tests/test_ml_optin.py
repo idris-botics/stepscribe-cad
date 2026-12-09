@@ -106,3 +106,18 @@ def test_analysis_records_and_prints_the_models_it_used(
 def test_the_docs_say_models_are_opt_in() -> None:
     doc = (Path(__file__).parent.parent / "docs" / "future_ml.md").read_text(encoding="utf-8")
     assert "STEPSCRIBE_ML" in doc and "ml.enabled" in doc
+
+
+def test_a_model_that_raises_is_listed_in_the_warnings(
+    installed: dict[str, FakeEntryPoint],
+    monkeypatch: pytest.MonkeyPatch,
+    step_files: dict[str, Path],
+) -> None:
+    def explodes(part: Any) -> dict[str, float]:
+        raise ValueError("no")
+
+    installed["fake"]._fn = explodes
+    monkeypatch.setenv("STEPSCRIBE_ML", "fake")
+    report = analyze_full(step_files["two_link_arm"], AnalyzeOptions(no_timestamp=True)).report
+    notes = [w for w in report.warnings if "learned role model 'fake' raised an error" in w]
+    assert len(notes) == 1  # once per model, however many parts it failed on

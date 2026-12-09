@@ -92,7 +92,17 @@ def test_missing_vtk_and_mcp() -> None:
     assert mcp.level == "warn" and "optional" in mcp.detail and "stepscribe-cad[mcp]" in mcp.fix
 
 
-def test_rendering_that_does_not_work_says_what_to_do_on_each_os() -> None:
+def test_where_vtk_cannot_draw_the_software_renderer_is_named(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.delenv("STEPSCRIBE_RENDERER", raising=False)
+    c = check_with(rendering=lambda: False)
+    assert (
+        c.level == "warn" and "software renderer" in c.detail and "without images" not in c.detail
+    )
+    assert "xvfb-run" in c.fix and "driver" in c.fix
+
+
+def test_rendering_that_does_not_work_says_what_to_do_on_each_os(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("STEPSCRIBE_RENDERER", "vtk")
     c = check_with(rendering=lambda: False)
     assert c.level == "warn" and "without images" in c.detail
     assert "xvfb-run" in c.fix and "driver" in c.fix and "--no-images" in c.fix
@@ -166,3 +176,21 @@ def test_the_agent_skill_calls_the_doctor() -> None:
     script = Path(__file__).parent.parent / "skills" / "stepscribe" / "scripts" / "check_env.py"
     text = script.read_text(encoding="utf-8")
     assert "doctor" in text and "-m" in text
+
+
+def test_a_broken_robot_plug_in_shows_up_in_doctor(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import importlib.metadata as md
+
+    from stepscribe.robot_check import backends
+
+    class Broken:
+        name = "myplug"
+
+        def load(self):  # type: ignore[no-untyped-def]
+            raise ImportError("no such library")
+
+    monkeypatch.setattr(md, "entry_points", lambda group=None, **kw: [Broken()])
+    monkeypatch.setattr(backends, "_REGISTRY", dict(backends._REGISTRY))
+    monkeypatch.setattr(backends, "BROKEN_PLUGINS", [])
+    text = doctor.format_report(doctor.robot_checks())
+    assert "[warn] plug-in myplug could not be loaded (ImportError)" in text

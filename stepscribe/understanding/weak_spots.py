@@ -15,9 +15,12 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from stepscribe import config
 from stepscribe.describe.phrases import fmt
 from stepscribe.features.hole_standards import load_table
+from stepscribe.ids import id_key
 from stepscribe.models.schema import (
+    Hole,
     KinematicModel,
     Part,
     StabilityInfo,
@@ -124,7 +127,55 @@ def _guideline_name(proc: str | None) -> str:
     return "the guideline" if proc else "the general rule of thumb (process not declared)"
 
 
-def edge_distance(part: Part, label: str) -> list[WeakSpot]:
+def _centre_bore_test(part: Part, geom) -> Callable[[Hole], bool]:  # type: ignore[no-untyped-def]
+    """A test for "this hole is the centre bore of a round part": it sits on the part's own axis.
+
+    Two geometric tests, either of which makes the hole a centre bore: it is coaxial with an axis of rotational
+    symmetry of 3-fold or more (a wheel, a pulley, a bushing, a gear blank), or it is coaxial with, and smaller
+    than, a full convex cylindrical face of the part (a hub). The shape class alone is not enough. A 2-fold axis
+    is not taken: a hole at the middle of a rectangular plate has a wall that can be moved.
+    """
+    from stepscribe.assembly.contacts import part_faces
+
+    axes: list[tuple[np.ndarray, np.ndarray, float]] = []  # (point, direction, outer radius or 0)
+    sym = part.understanding.symmetry if part.understanding is not None else None
+    for r in sym.rotational if sym is not None else []:
+        if int(r.get("fold", 0)) >= 3:
+            a = r["axis"]
+            axes.append(
+                (
+                    np.array([a["origin"]["x"], a["origin"]["y"], a["origin"]["z"]], dtype=float),
+                    np.array(
+                        [a["direction"]["x"], a["direction"]["y"], a["direction"]["z"]], dtype=float
+                    ),
+                    0.0,
+                )
+            )
+    if geom is not None:
+        axes += [
+            (np.asarray(c.origin), np.asarray(c.direction), c.radius)
+            for c in part_faces(geom).cylinders
+            if c.convex
+        ]
+    cos_tol = float(np.cos(np.radians(config.ANGULAR_TOL_DEG)))
+
+    def centred(h: Hole) -> bool:
+        ho = np.array([h.axis.origin.x, h.axis.origin.y, h.axis.origin.z])
+        hd = np.array([h.axis.direction.x, h.axis.direction.y, h.axis.direction.z])
+        hd = hd / max(float(np.linalg.norm(hd)), 1e-12)
+        for point, direction, radius in axes:
+            d = direction / max(float(np.linalg.norm(direction)), 1e-12)
+            if abs(float(np.dot(hd, d))) < cos_tol or (radius and radius <= h.diameter_mm / 2):
+                continue
+            off = ho - point
+            if float(np.linalg.norm(off - d * np.dot(off, d))) <= config.COAXIAL_TOL:
+                return True
+        return False
+
+    return centred
+
+
+def edge_distance(part: Part, label: str, geom=None) -> list[WeakSpot]:  # type: ignore[no-untyped-def]
     cfg = rules()["edge_distance"]
     if part.likely_purchased_hardware:
         return []  # a bought part (servo, bearing...) is not ours to redesign
@@ -138,6 +189,11 @@ def edge_distance(part: Part, label: str) -> list[WeakSpot]:
             continue  # the hole breaks through the edge: a slot or notch, not a wall left too thin
         if h.edge_distance_mm < factor * h.diameter_mm:
             groups.setdefault(round(h.diameter_mm, 2), []).append(h)
+    if groups:
+        centred = _centre_bore_test(part, geom)  # a hub bore has no "edge" to move away from
+        groups = {
+            d: kept for d, hs in groups.items() if (kept := [h for h in hs if not centred(h)])
+        }
     out = []
     for dia, holes in groups.items():
         # one row per part and hole size: the worst hole gives the numbers, the rest are listed
@@ -157,6 +213,51 @@ def edge_distance(part: Part, label: str) -> list[WeakSpot]:
                 f"increase the edge distance to at least {fmt(need, 1)} mm "
                 f"(move the hole {fmt(need - worst.edge_distance_mm, 1)} mm inward)",
                 worst.edge_distance_mm,
+                need,
+                "mm",
+                _edge_assumption(proc, why),
+            )
+        )
+    return out
+
+
+def hole_web(part: Part, label: str) -> list[WeakSpot]:
+    """A thin wall between two bores of one part: below the edge-distance factor times the smaller diameter."""
+    from stepscribe.features.holes import hole_pair_webs
+
+    cfg = rules()["edge_distance"]
+    if part.likely_purchased_hardware or len(part.holes) < 2:
+        return []
+    proc, why = top_process(part)
+    factor = float(cfg["fdm_factor"] if proc in PLASTIC else cfg["metal_factor"])
+    thin: list[tuple[float, float, Hole, Hole, bool]] = []
+    for a, b, web, runs_in in hole_pair_webs(part.holes):
+        if max(a.diameter_mm, b.diameter_mm) > float(cfg["max_hole_diameter_mm"]):
+            continue
+        need = factor * min(a.diameter_mm, b.diameter_mm)
+        if web < need:
+            thin.append((web / need, web, a, b, runs_in))
+    thin.sort(key=lambda t: (t[0], t[2].id, t[3].id))
+    out = []
+    for ratio, web, a, b, runs_in in thin[:5]:  # the five thinnest per part
+        need = factor * min(a.diameter_mm, b.diameter_mm)
+        if runs_in:
+            msg = f"Holes {a.id} and {b.id} on {label} intersect: the bores run into each other"
+            fix = "move the holes apart"
+        else:
+            msg = (
+                f"Holes {a.id} and {b.id} on {label} are {fmt(web, 2)} mm apart (wall between the bores); "
+                f"{_guideline_name(proc)} is {fmt(factor, 1)} x the smaller diameter = {fmt(need, 1)} mm"
+            )
+            fix = f"leave at least {fmt(need, 1)} mm between the bores (move a hole {fmt(need - web, 1)} mm)"
+        out.append(
+            _spot(
+                _sev(ratio),
+                "edge_distance",
+                [part.id, a.id, b.id],
+                msg + process_tag(part),
+                fix,
+                web,
                 need,
                 "mm",
                 _edge_assumption(proc, why),
@@ -256,7 +357,9 @@ def sharp_corners(part: Part, geom, label: str, load_bearing: bool) -> list[Weak
     proc, why = top_process(part)
     bend = part.shape_class.label in BRACKETS
     longest = max(e.length for e in edges)
-    ids = sorted({aag.attrs[e.a].id for e in edges} | {aag.attrs[e.b].id for e in edges})
+    ids = sorted(
+        {aag.attrs[e.a].id for e in edges} | {aag.attrs[e.b].id for e in edges}, key=id_key
+    )
     plastic = proc in PLASTIC
     cat = "unfilleted_bend" if (bend and plastic) else "sharp_internal_corner"
     where = "at the bend" if bend else "at the base of a rib"
@@ -279,7 +382,10 @@ def sharp_corners(part: Part, geom, label: str, load_bearing: bool) -> list[Weak
     ]
 
 
-def floating_parts(model: KinematicModel, ctx: KinContext) -> list[WeakSpot]:
+def floating_parts(model: KinematicModel, ctx: KinContext, asm=None) -> list[WeakSpot]:  # type: ignore[no-untyped-def]
+    """A group of parts with no fastener, pivot or joint evidence. It is "high" when nothing touches the group and
+    "info" when it touches another part (an overlap, a face, an edge): a weld, a bracket or a joint that is simply
+    not modelled looks the same, and a high alarm on every frame is noise."""
     out = []
     # "ground link" only where the file or the designer names it; otherwise it is the tool's own pick
     # (the lowest or widest group), which a reader of a plain assembly would not recognise
@@ -294,12 +400,33 @@ def floating_parts(model: KinematicModel, ctx: KinContext) -> list[WeakSpot]:
         if link.id not in model.floating_groups:
             continue
         names = ", ".join(f"{i} ({ctx.by_id[i].name})" for i in link.instance_ids[:4])
+        mine = set(link.instance_ids)
+        touching = sorted(
+            {
+                other
+                for c in (asm.contacts if asm is not None else [])
+                if c.kind != "near_miss"
+                for here, other in ((c.instance_a, c.instance_b), (c.instance_b, c.instance_a))
+                if here in mine and other not in mine
+            }
+        )
+        if touching:
+            out.append(
+                _spot(
+                    "info",
+                    "floating_part",
+                    list(link.instance_ids),
+                    f"{link.id} ({names}) touches {', '.join(touching[:4])} but has no fastener, pivot or joint evidence linking it to {anchor}: a weld, a bracket or a joint may simply not be modelled",
+                    "if this part is meant to be fixed, check that its fixing is modelled; otherwise nothing is needed",
+                )
+            )
+            continue
         out.append(
             _spot(
                 "high",
                 "floating_part",
                 list(link.instance_ids),
-                f"{link.id} ({names}) has no fastener, pivot or joint evidence linking it to {anchor} (it may still touch other parts): fasteners or mates may be missing in the CAD",
+                f"{link.id} ({names}) has no fastener, pivot or joint evidence linking it to {anchor} and touches no other part: fasteners or mates may be missing in the CAD",
                 "check that this part is bolted or mated, or that its pivot is modelled",
             )
         )
@@ -666,13 +793,14 @@ def find_weak_spots(
     for ap in analysis.parts:
         part = ap.part
         label = f"{part.id} ({part.name})"
-        spots += edge_distance(part, label)
+        spots += edge_distance(part, label, ap.geom)
+        spots += hole_web(part, label)
         spots += cutout_web(part, label)
         spots += thin_wall(part, label)
         carrying = asm is None or part.id in on_path_parts
         spots += sharp_corners(part, ap.geom, label, carrying)
     if asm is not None and model is not None and ctx is not None and load is not None:
-        spots += floating_parts(model, ctx)
+        spots += floating_parts(model, ctx, asm)
         spots += interferences(asm)
         spots += single_fasteners(load, ctx)
         spots += cantilevers(load, ctx, asm)

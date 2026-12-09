@@ -25,6 +25,28 @@ _{{ a.hedge }}_
 - none found
 {% endfor %}
 
+## Mating features
+Pairs between parts within 2 mm: a groove or slot with something of the other part in it, and a pin in a bore. The class comes from the number only (clearance, transition within 0.01 mm, interference); it does not say a fit is good.
+{% for m in a.mates %}
+- {{ m }}
+{% else %}
+- none found
+{% endfor %}
+
+{% if a.joins %}
+## How the parts go together
+A cover over the opening of a part with a cavity: the way it travels to go on, how far it reaches in, the gaps to the walls (measured on the placed parts). The fit word is by the smallest gap only.
+{% for j in a.joins %}
+- {{ j }}
+{% endfor %}
+
+## Assembly order
+Read from the joins above only; a step marked as a guess is one the shape does not settle.
+{% for o in a.order %}
+- {{ o }}
+{% endfor %}
+
+{% endif %}
 ## Fastener joints
 {% if a.hedge %}
 _{{ a.hedge }}_

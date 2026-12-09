@@ -9,6 +9,12 @@
 | `standard` | basic, plus the types below that are marked standard |
 | `full` | standard, plus the types marked full |
 
+## What draws them
+
+VTK draws the images, off-screen, with the computer's OpenGL. Where VTK cannot draw (a virtual machine without a graphics driver, a server without a display), stepscribe's own software renderer draws them instead, and the pack's read-me says so. `STEPSCRIBE_RENDERER` chooses: `auto` (that rule, the default), `vtk` (images only from VTK; none where it cannot draw) or `numpy` (always the software renderer).
+
+The software renderer needs no graphics driver, no display and no particular thread. It shades each triangle flat with the same lights and draws the same black edges, and places the same labels; edges can fall on a neighbouring pixel, and it is slower on parts with many long thin triangles (a plate with 600 holes: 0.9 s against 0.2 s per image, measured on Windows). Equal triangles and camera give equal pixels on every platform; a test holds a frozen picture. Analyses on different platforms can differ in the last digits of the triangles, so whole packs are not promised to match byte for byte.
+
 ## Which set to use
 
 | Use | Set | Why |
@@ -47,6 +53,23 @@ Every label drawn on an extra image is an ID (`PRT`, `H`, `P`, `W`, ...) or a nu
 
 `images/parts/PRT001_features.png`, per part with features: an isometric view with a marker at every hole (red ring), cut-out, slot and pocket (blue), boss (orange), fillet (green) and chamfer (purple), each named by its ID, with a colour key. The first 12 fillets and chamfers are marked; a feature on a face turned away from the view is left out and named in the "Not drawn" notes of the index.
 
+## Cut sheet and Cross-sections table (`full`, `--include sections`)
+
+The Cross-sections table in each part file and `images/parts/PRT001_cuts.png` show the part cut at the heights where its shape changes, along X, Y and Z (part axes). A cross-section can only change where a face begins or ends along the axis, so the heights are the ends of the faces, rounded to 0.01 mm; the part is cut once inside each stretch between two of them and stretches that give the same cut (area and outline within 0.5 percent, same islands and holes) are one row. At most 24 rows per axis are listed (the ones with the largest change in area; the text says how many were left out), and at most 150 cuts are made along one axis. The sheet is a grid of the six cuts with the largest change, drawn flat as outlines, each titled with its axis and height and the size, area, islands and holes. It costs a few seconds for a part with many faces (about 14 s for a cover with 264 faces), so `basic` and `standard` do not make it.
+
+## The sides and the inside (`full`, `--include inside`)
+
+Two pictures for what the front, right and top views leave out.
+
+- `images/parts/PRT001_below.png`, one per part: the **bottom, back and left** views as orthographic views with the overall sizes drawn. With the `views` sheet (front, right, top) all six sides of the part are shown, so the underside of a cover and the back of a part are there.
+- `images/assembly_opened.png`, one per assembly that has a **lid**: the part that covers the others is lifted off. Left: what is under it, seen from high above and in front, so the inside of a housing shows (its compartments, ribs and posts, and small parts in place). Right: the lifted part alone, seen from below, so its underside shows (ribs, clips, recesses). The titles name the lifted part.
+
+The lid is the highest part that has another part below it and whose footprint, seen from above, spans at least 40% of the whole assembly's footprint. If no part qualifies (a single part, parts side by side, a base with a small part on top) the picture is not made and the index says why. The MCP `render_view` tool and `stepscribe render --view` also take the views `bottom`, `back`, `left`, `under` (an iso from below) and `inside` (a steep iso from above).
+
+## Detail sheet (`full`, `--include details`)
+
+`images/parts/PRT001_details.png`, per part with a cut-out whose narrow side is under 3 mm: a grid of zoomed panels, the smallest cut-out first, at most 12 (the index and the caption say how many more there are). Each panel looks straight at the face the cut-out is cut into, centred on the cut-out; its frame is six times the cut-out's width and never narrower than 2 mm, so a 0.5 mm groove is a sixth of the panel wide (about 65 px on a 1200 px sheet; raise `--image-max-side` for more). The title is the ID, the role and the way it faces (part axes), the second line is its width, length and depth in mm, and a bar at the bottom is a scale. It shows the cut-out as it looks from outside; the depth is in the text and in the cross-section sheet. Holes are not drawn here (the hole map has them).
+
 ## Section view (`full`)
 
 `images/parts/PRT001_section.png`, per part with a hole, cut-out or pocket: the part cut by a plane that runs along the axis of its widest hole (square to the world axis that axis lies furthest from), or across the longest extent when there is no hole. The material on the + side of the plane is removed and the cut face (red) is seen from that side, so wall thickness and the inside show. The plane is named in the title and the caption (`x = 12.00 mm`, part frame). If the cut fails the image is skipped and the index says so.
@@ -70,3 +93,24 @@ Every label drawn on an extra image is an ID (`PRT`, `H`, `P`, `W`, ...) or a nu
 ## Wall-thickness heat map (`full`, only where thickness was sampled)
 
 `images/parts/PRT001_walls.png`, per part with a sampled wall thickness: the part in grey with a dot at every visible sample, coloured red (thinnest) through yellow to blue (thickest), with the scale in mm in the corner and "estimate" in the title. The samples are those of the analysis (rays through the material from random points of plane and cylinder faces, same seed and count), so the thinnest value matches the report's wall thickness; it is an estimate, not a measurement of every wall. A part with no sampled thickness (the analysis was run without it, or the part is too large to cast against) is skipped and the index says so.
+
+## Choosing groups instead of a set: `--include`
+
+`pack` and `export` also take `--include`, a comma list of what to add to the overview pictures (which are always drawn when
+pictures are on). It replaces `--images`; `--image-max-side` still applies.
+
+| Group | What it adds |
+|---|---|
+| `dimensions` | the three-view drawing of each part, and the Dimensions section of each part file |
+| `holes` | the hole map |
+| `features` | the feature highlights |
+| `details` | zoomed panels of the small cut-outs |
+| `inside` | bottom, back and left views of each part; the assembly with its lid lifted off |
+| `sections` | a section view, the cut sheet, and the Cross-sections table of each part file |
+| `thickness` | the wall-thickness map |
+| `weak` | the weak-spot overlay |
+| `assembly` | contacts, links, kinematic diagram and joint ranges (where the model has them) |
+
+`--include none` means no pictures. A group that is not chosen is not rendered, so a smaller choice saves time and disk space.
+The Dimensions section of the part files is written by default (and with `--include dimensions`), and left out when `--include`
+names other groups only. Without `--include` nothing changes.

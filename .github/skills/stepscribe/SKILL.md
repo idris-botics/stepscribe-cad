@@ -34,7 +34,7 @@ MCP tools: `start_analysis`, `get_job_status`, `export_pack`, `get_overview`, `g
 `get_questions`, `submit_answer`, `get_shopping_list`, `diff`.
 
 CLI equivalents: `stepscribe export FILE`, `stepscribe questions FILE --json`, `stepscribe answer FILE --id ID
---value V` (also `--skip`, `--not-sure`, `--undo`), `stepscribe kinematics FILE`, `stepscribe weak-spots FILE`.
+--value V` (also `--skip`, `--not-sure`, `--undo`), `stepscribe kinematics FILE`, `stepscribe weak-spots FILE`, `stepscribe diff OLD NEW` (what changed between two versions).
 
 ## 3. Expect long runs
 

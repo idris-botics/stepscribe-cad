@@ -3,7 +3,7 @@
 # mypy: disable-error-code=no-any-return
 """MCP server (``stepscribe mcp``): follow-up questions about a STEP file from an AI assistant.
 
-Needs the optional extra: ``pip install stepscribe-cad[mcp]``. The analysis tools are read-only; submit_answer only changes the in-memory session.
+Needs the optional extra: ``pip install "stepscribe-cad[mcp]"``. The analysis tools only read your files; export_pack writes the export next to the STEP file; submit_answer only changes the in-memory session.
 """
 
 # No `from __future__ import annotations`: the SDK reads real annotations (Image is a local import).
@@ -72,7 +72,7 @@ def build_server() -> "MCPServer":
 
     @server.tool()
     def measure_distance(path: str, a: str, b: str, combine: bool = False) -> str:
-        """Exact minimum distance in mm between two instances (instance ID, name, or a part ID used once). A folder path needs combine=true (all its STEP files become one assembly; other files are ignored); a zip needs no flag."""
+        """Minimum distance in mm between two instances (instance ID, name, or a part ID used once), computed from their geometry by OpenCASCADE within its tolerance. A folder path needs combine=true (all its STEP files become one assembly; other files are ignored); a zip needs no flag."""
         return tools.measure_distance(path, a, b, combine=combine)
 
     @server.tool()
@@ -91,7 +91,7 @@ def build_server() -> "MCPServer":
         highlight: list[str] | None = None,
         combine: bool = False,
     ) -> list[str | Image]:
-        """Labelled render (iso, front, top, right, exploded; PNG, at most 1200 px); optionally one part or highlighted IDs. For a part, the info panel contents come as text. A folder path needs combine=true (all its STEP files become one assembly; other files are ignored); a zip needs no flag."""
+        """Labelled render (iso, front, top, right, bottom, back, left, under (from below), inside (looking down into a housing), exploded; PNG, at most 1200 px); optionally one part or highlighted IDs. For a part, the info panel contents come as text. A folder path needs combine=true (all its STEP files become one assembly; other files are ignored); a zip needs no flag."""
         text, png = tools.render_view_result(path, view, part, highlight, combine=combine)
         return [text, Image(data=png, format="png")]
 
@@ -190,13 +190,31 @@ def enable_crash_log() -> Path:
     return path
 
 
+def keep_native_messages_off_the_wire() -> None:
+    """Stop OpenCASCADE from printing its own messages to the process's standard output.
+
+    A file it cannot read makes OpenCASCADE print ``**** ERR StepFile : ...`` with ``std::cout``. The server speaks
+    JSON-RPC on standard output, and the transport moves descriptor 1 aside while it serves, but on Windows the
+    OpenCASCADE wheel has its own C runtime that keeps writing to the original handle, so that line landed in the
+    middle of the protocol stream. The reader raises its own error for such a file; the native text adds nothing.
+    """
+    try:
+        from OCP.Message import Message, Message_PrinterOStream
+
+        Message.DefaultMessenger_s().RemovePrinters(Message_PrinterOStream.get_type_descriptor_s())
+    except Exception:  # noqa: BLE001 - a different OpenCASCADE binding must not stop the server from starting
+        pass
+
+
 def main() -> None:
     """Run the server over stdio."""
-    from stepscribe import procutil
+    from stepscribe import mainthread, procutil
 
     enable_crash_log()  # first, so a crash in anything below leaves a trace
     procutil.install_cleanup()
-    build_server().run()
+    keep_native_messages_off_the_wire()
+    # tools run on worker threads, and macOS only draws on the main thread: it stays free for that there
+    mainthread.serve_beside(build_server().run)
 
 
 if __name__ == "__main__":

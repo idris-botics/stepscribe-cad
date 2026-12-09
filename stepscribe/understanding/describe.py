@@ -5,11 +5,21 @@ pack, and the sentences added to part paragraphs."""
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from stepscribe.assembly.file_frames import frame_hedge
 from stepscribe.describe.phrases import fmt
-from stepscribe.models.schema import Part, Report, Understanding, WeakSpot
+from stepscribe.models.schema import (
+    KinematicModel,
+    KinJoint,
+    Part,
+    Report,
+    RigidGroup,
+    Understanding,
+    WeakSpot,
+)
+from stepscribe.understanding.answers import answered_in_own_words, own_words_line
 from stepscribe.understanding.process import is_complex_guess
 
 MAX_CORE_SPOTS = 8
@@ -20,8 +30,67 @@ def _cell(text: object) -> str:
     return str(text).replace("|", "/").replace("\n", " ")
 
 
+def _joint_range(joint: KinJoint) -> str:
+    if joint.kind == "fixed_uncertain":
+        return "not applicable (fixed/moving status uncertain)"
+    if joint.kind == "cylindrical":
+        return "rotation and translation ranges not represented"
+    if joint.range_deg_or_mm is None:
+        return "unknown (no designer-specified limit)"
+
+    lower, upper = joint.range_deg_or_mm
+    unit = "mm" if joint.kind == "prismatic" else "deg"
+    value = f"{fmt(lower)} to {fmt(upper)} {unit}"
+    if joint.range_source == "designer":
+        return f"{value} (designer-specified limit)"
+    if joint.range_source == "motion_check":
+        return f"{value} (collision-free sweep; not a mechanical limit)"
+    return f"{value} (range source unknown)"
+
+
+def _link_motion(model: KinematicModel, group: RigidGroup) -> str:
+    if group.is_ground:
+        return "fixed base"
+    if group.id in model.floating_groups:
+        return "floating; motion relative to base unknown"
+
+    incoming = [joint for joint in model.joints if joint.child_link == group.id]
+    if not incoming:
+        return "no parent joint listed; motion relative to base unknown"
+
+    relations = []
+    for joint in incoming:
+        if joint.kind == "fixed_uncertain":
+            relations.append(
+                f"fixed/moving status uncertain relative to {joint.parent_link} via {joint.id}"
+            )
+        else:
+            relations.append(f"moves relative to {joint.parent_link} via {joint.id}, {joint.kind}")
+    return "; ".join(relations)
+
+
 def _role_text(label: str) -> str:
     return label.replace("_", " ")
+
+
+# one phrase per process key, for "Likely made by ..." ("purchased" is said another way: see process_line)
+PROCESS_PHRASES = {
+    "sheet_metal": "sheet metal bending",
+    "laser_or_waterjet": "laser or waterjet cutting",
+    "cnc_turned": "turning (on a lathe, or cut from bar)",
+    "cnc_milled": "CNC milling",
+    "injection_molded": "injection moulding",
+    "fdm_3d_printed": "FDM 3D printing",
+    "sla_or_sls_printed": "SLA or SLS 3D printing",
+    "extruded_profile": "extrusion",
+}
+
+
+def process_line(label: str, src: str) -> str:
+    """The sentence about how a part is made; a bought part is "bought, not made"."""
+    if label == "purchased":
+        return f"Likely bought, not made ({src})."
+    return f"Likely made by {PROCESS_PHRASES.get(label, _role_text(label))} ({src})."
 
 
 def from_name_only(role) -> bool:  # type: ignore[no-untyped-def]
@@ -33,14 +102,32 @@ def _role_label(role) -> str:  # type: ignore[no-untyped-def]
     return _role_text(role.label) + (" (from the name)" if from_name_only(role) else "")
 
 
-def understanding_sentences(part: Part) -> list[str]:
-    """Role, process, structure, symmetry and mirror-pair sentences for a part paragraph."""
+def leading_role(part: Part):  # type: ignore[no-untyped-def]
+    """The role a part paragraph states (the first, when known and at least 0.3 sure), else None."""
+    u = part.understanding
+    if u is not None and u.roles and u.roles[0].label != "unknown" and u.roles[0].confidence >= 0.3:
+        return u.roles[0]
+    return None
+
+
+def role_names_tag(role, tag_label: str) -> bool:  # type: ignore[no-untyped-def]
+    """True when the role says the same thing as a recognised-part tag: every word of the role label
+    is a word of the tag label ("motor" in "NEMA 17 stepper motor")."""
+    words = set(re.findall(r"[a-z0-9]+", tag_label.lower()))
+    mine = re.findall(r"[a-z0-9]+", _role_text(role.label).lower())
+    return bool(mine) and all(w in words for w in mine)
+
+
+def understanding_sentences(part: Part, skip_role: bool = False) -> list[str]:
+    """Role, process, structure, symmetry and mirror-pair sentences for a part paragraph.
+
+    *skip_role*: the role was already said by a tag of the part (see ``part_describer.level1``)."""
     u = part.understanding
     if u is None:
         return []
     out: list[str] = []
-    if u.roles and u.roles[0].label != "unknown" and u.roles[0].confidence >= 0.3:
-        r = u.roles[0]
+    r = leading_role(part)
+    if r is not None and not skip_role:
         out.append(f"Likely: {_role_label(r)} ({r.confidence:.2f}).")
     if is_complex_guess(u.process):
         out.append(
@@ -52,7 +139,7 @@ def understanding_sentences(part: Part) -> list[str]:
         p = u.process.ranked[0]
         src = "given by the designer" if u.process.source == "user" else f"{p.confidence:.2f}"
         if u.process.source == "user" or p.confidence >= 0.4:
-            out.append(f"Likely made by {_role_text(p.label)} ({src}).")
+            out.append(process_line(p.label, src))
     if u.structural_features:
         counts = Counter(f.kind for f in u.structural_features)
         out.append(
@@ -98,10 +185,12 @@ def answers_section(u: Understanding, level: int = 2) -> list[str]:
     if confirmed:
         lines.append(f"{h} Confirmed by designer")
         for a in confirmed:
+            question = qtext.get(a.question_id, a.question_id)
+            if answered_in_own_words(a.value):
+                lines.append("- " + own_words_line(question, a.value, a.note))
+                continue
             note = f" ({a.note})" if a.note else ""
-            lines.append(
-                f"- Confirmed by designer: {qtext.get(a.question_id, a.question_id)} -> {a.value}{note}"
-            )
+            lines.append(f"- Confirmed by designer: {question} -> {a.value}{note}")
         lines.append("")
     if unsure:
         lines.append(f"{h} Designer unsure")
@@ -124,7 +213,8 @@ def understanding_core(report: Report) -> str:
         "## Design understanding (rule-based hypotheses; each has evidence in 05_understanding.md)",
         "",
     ]
-    lines += ["### Summary", u.summary, "", "### Kinematics", u.kinematics.description]
+    # no "Summary" here: the overview of the same pack already prints it (T032)
+    lines += ["### Kinematics", u.kinematics.description]
     for j in u.kinematics.joints:
         lines.append(f"- {j.description} (confidence {j.confidence:.2f})")
     for m in u.kinematics.mechanisms:
@@ -185,14 +275,18 @@ def understanding_markdown(report: Report) -> str:
         lines += [
             "### Joints",
             "",
-            "| ID | Kind | Parent | Child | Confidence | Driven by | Evidence |",
-            "|---|---|---|---|---|---|---|",
+            "For a revolute, prismatic or cylindrical joint, the child link moves relative to its parent. "
+            "Designer-specified ranges are joint limits; collision-check sweeps are estimates, not "
+            "mechanical limits.",
+            "",
+            "| ID | Kind | Parent | Child | Range / limit | Confidence | Driven by | Evidence |",
+            "|---|---|---|---|---|---|---|---|",
         ]
         for j in k.joints:
             ev = "; ".join(e.text for e in j.evidence[:2])
             lines.append(
-                f"| {j.id} | {j.kind} | {j.parent_link} | {j.child_link} | {j.confidence:.2f} | "
-                f"{j.driven_by or ''} | {_cell(ev)} |"
+                f"| {j.id} | {j.kind} | {j.parent_link} | {j.child_link} | {_joint_range(j)} | "
+                f"{j.confidence:.2f} | {j.driven_by or ''} | {_cell(ev)} |"
             )
         lines.append("")
     if k.mechanisms:
@@ -209,12 +303,18 @@ def understanding_markdown(report: Report) -> str:
                 f"{m.output_joint_id or ''} | {m.confidence:.2f} | {_cell(m.description)} |"
             )
         lines.append("")
-    lines += ["### Links (rigid groups)", ""]
+    lines += [
+        "### Links (rigid groups)",
+        "",
+        "Instances within one link are treated as fixed together. The ground link is modeled as the "
+        "fixed base; floating links have no joint evidence connecting them to the base.",
+        "",
+    ]
     for g in k.links:
         members = ", ".join(f"{i} ({names.get(i, i)})" for i in g.instance_ids)
-        tag = " (ground)" if g.is_ground else ""
         lines.append(
-            f"- {g.id}{tag}: {members}" + (f"; mass {fmt(g.mass_g, 0)} g" if g.mass_g else "")
+            f"- {g.id} ({_link_motion(k, g)}): {members}"
+            + (f"; mass {fmt(g.mass_g, 0)} g" if g.mass_g else "")
         )
         for e in g.ground_evidence:
             lines.append(f"  - ground evidence: {e.text}")

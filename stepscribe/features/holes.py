@@ -31,6 +31,7 @@ from stepscribe.geometry.occ_utils import (
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.properties import vec3
 from stepscribe.geometry.surfaces import cone_params, cylinder_params, plane_normal_origin
+from stepscribe.geometry.topology import FaceTable
 from stepscribe.models.schema import Axis, CounterboreFlat, Hole, HoleSegment
 
 FLAT_SPAN_TOL_MM = 0.1  # how far a flat's depth may differ from the counterbore's, at least
@@ -578,7 +579,7 @@ def build_hole(part: PartGeom, g: AxisGroup, stack: list[Segment]) -> Hole | Non
         bottom = _bottom_type(part, g, segs, t_end, main_d / 2)
         depth = max((s.end_depth_mm for s in cylinders), default=segs[-1].end_depth_mm)
     bore_idx = sorted({i for s in stack for i in s.face_idx})
-    matches = match_standards(main_d, cb_d)
+    matches = match_standards(main_d, cb_d, is_through=bool(through))
     warnings: list[str] = []
     partial = [s for s in stack if s.span_deg < config.FULL_BORE_MIN_SPAN_DEG]
     threaded = is_likely_threaded(matches, main_d)
@@ -622,6 +623,11 @@ def build_hole(part: PartGeom, g: AxisGroup, stack: list[Segment]) -> Hole | Non
 
 
 # ---------------------------------------------------------------- 7.7 edge distance
+OPEN_BORE_WARNING = (
+    "the bore is open to the edge of the part"  # build_hole writes it, edge distance reads it
+)
+
+
 def _compound(faces: list) -> TopoDS_Compound:  # type: ignore[type-arg]
     builder = BRep_Builder()
     comp = TopoDS_Compound()
@@ -670,6 +676,13 @@ def _own_entry_faces(
     return own
 
 
+def _is_bore_floor(table: FaceTable, i: int, all_hole_idx: set[int]) -> bool:
+    """True for a face that only touches hole faces: the flat floor of a blind bore, which is part of that hole
+    and not an edge of the part (a through bore next to it has no floor to measure against)."""
+    nb = table.faces[i].neighbors
+    return bool(nb) and nb <= all_hole_idx
+
+
 def _edge_measures(
     part: PartGeom, h: Hole, hole_faces: dict[str, set[int]], all_hole_idx: set[int]
 ) -> list[BRepExtrema_DistShapeShape]:
@@ -698,7 +711,7 @@ def _edge_measures(
     outer = [
         table.faces[i].face
         for i in range(len(table.faces))
-        if i not in all_hole_idx and i not in skip
+        if i not in all_hole_idx and i not in skip and not _is_bore_floor(table, i, all_hole_idx)
     ]
     out: list[BRepExtrema_DistShapeShape] = []
     if outer:
@@ -725,6 +738,31 @@ def _edge_measures(
     return out
 
 
+def _breaks_out(
+    part: PartGeom, h: Hole, hole_faces: dict[str, set[int]], all_hole_idx: set[int]
+) -> bool:
+    """True when a plain bore is cut open by a plane parallel to its axis (no wall on that side).
+
+    The faces that touch the bore are skipped by the edge measure (they hold the entry and exit), so a
+    side face that cuts the bore open would be skipped as well and the nearest edge would be found
+    somewhere else. A counterbored or countersunk hole keeps its own rules (its flat is measured
+    separately), and another hole's face is never a breakout.
+    """
+    if h.entry_type != "plain" or h.counterbore_flat is not None:
+        return False
+    mine = hole_faces[h.id]
+    axis = np.array([h.axis.direction.x, h.axis.direction.y, h.axis.direction.z])
+    table = part.table
+    adjacent = set().union(*(table.faces[i].neighbors for i in mine)) if mine else set()
+    for j in adjacent - all_hole_idx:
+        if table.faces[j].kind != "plane":
+            continue
+        n, _o = plane_normal_origin(table.faces[j].face)
+        if abs(float(np.dot(np.asarray(n, dtype=float), axis))) < 0.1:
+            return True
+    return False
+
+
 def _nearest(measures: list[BRepExtrema_DistShapeShape]) -> BRepExtrema_DistShapeShape | None:
     return min(measures, key=lambda d: float(d.Value())) if measures else None
 
@@ -738,6 +776,11 @@ def compute_edge_distances(part: PartGeom, holes: list[Hole]) -> None:
         return
     hole_faces, all_hole_idx = _hole_face_sets(holes)
     for h in holes:
+        if _breaks_out(part, h, hole_faces, all_hole_idx):
+            h.edge_distance_mm = 0.0  # the wall is gone on one side
+            if OPEN_BORE_WARNING not in " ".join(h.warnings):
+                h.warnings.append(f"{OPEN_BORE_WARNING}: no wall is left on one side")
+            continue
         best = _nearest(_edge_measures(part, h, hole_faces, all_hole_idx))
         if best is not None:
             h.edge_distance_mm = float(best.Value())
@@ -752,11 +795,97 @@ def edge_distance_segment(
     h = next((x for x in holes if x.id == hole_id), None)
     if h is None:
         return None
-    dss = _nearest(_edge_measures(part, h, *_hole_face_sets(holes)))
+    hole_faces, all_hole_idx = _hole_face_sets(holes)
+    if _breaks_out(part, h, hole_faces, all_hole_idx):
+        return None  # an open bore has edge distance 0: there is no segment to draw
+    dss = _nearest(_edge_measures(part, h, hole_faces, all_hole_idx))
     if dss is None or dss.NbSolution() < 1:
         return None
     a, b = dss.PointOnShape1(1), dss.PointOnShape2(1)
     return np.array([a.X(), a.Y(), a.Z()]), np.array([b.X(), b.Y(), b.Z()])
+
+
+# ---------------------------------------------------------------- 7.8 the wall between neighbouring holes
+WEB_MAX_HOLES = (
+    400  # more holes than this in one part: the pairwise measurement is skipped (O(n^2))
+)
+WEB_COAXIAL_TOL = (
+    0.1  # mm: parallel bores whose axis lines are this close are one line, not neighbours
+)
+INTERSECTS_WARNING = "intersects another bore"
+
+
+def _segment_distance(p0: Vec, p1: Vec, q0: Vec, q1: Vec) -> float:
+    """Shortest distance between the segments p0-p1 and q0-q1 (closest points on both, clamped to the ends)."""
+    d1, d2, r = p1 - p0, q1 - q0, p0 - q0
+    a, e, f = float(d1 @ d1), float(d2 @ d2), float(d2 @ r)
+    eps = 1e-12
+    if a <= eps and e <= eps:
+        return float(np.linalg.norm(r))
+    if a <= eps:
+        s, t = 0.0, min(max(f / e, 0.0), 1.0)
+    else:
+        c = float(d1 @ r)
+        if e <= eps:
+            s, t = min(max(-c / a, 0.0), 1.0), 0.0
+        else:
+            b = float(d1 @ d2)
+            denom = a * e - b * b
+            s = min(max((b * f - c * e) / denom, 0.0), 1.0) if denom > eps else 0.0
+            t = (b * s + f) / e
+            if t < 0.0:
+                t, s = 0.0, min(max(-c / a, 0.0), 1.0)
+            elif t > 1.0:
+                t, s = 1.0, min(max((b - c) / a, 0.0), 1.0)
+    return float(np.linalg.norm((p0 + d1 * s) - (q0 + d2 * t)))
+
+
+def _hole_segment(h: Hole) -> tuple[Vec, Vec]:
+    o = np.array([h.axis.origin.x, h.axis.origin.y, h.axis.origin.z])
+    d = np.array([h.axis.direction.x, h.axis.direction.y, h.axis.direction.z])
+    return o, o + d * float(h.depth_mm or 0.0)
+
+
+def hole_pair_webs(holes: list[Hole]) -> list[tuple[Hole, Hole, float, bool]]:
+    """(hole, hole, wall between the bores in mm, bores run into each other) for every pair of one part.
+
+    The wall is the distance between the two axis segments (entry point to the end of the bore) minus both
+    radii, never below 0. Bores that share one axis line (the same line drilled from two sides) are not
+    neighbours and are left out."""
+    segs = [_hole_segment(h) for h in holes]
+    out: list[tuple[Hole, Hole, float, bool]] = []
+    for i in range(len(holes)):
+        for j in range(i + 1, len(holes)):
+            (a0, a1), (b0, b1) = segs[i], segs[j]
+            da, db = a1 - a0, b1 - b0
+            na, nb = float(np.linalg.norm(da)), float(np.linalg.norm(db))
+            if na > 0 and nb > 0 and abs(float(da @ db)) / (na * nb) > 1 - 1e-9:
+                off = b0 - a0
+                u = da / na
+                if float(np.linalg.norm(off - u * float(off @ u))) < WEB_COAXIAL_TOL:
+                    continue
+            raw = (
+                _segment_distance(a0, a1, b0, b1)
+                - holes[i].diameter_mm / 2
+                - holes[j].diameter_mm / 2
+            )
+            out.append((holes[i], holes[j], max(raw, 0.0), raw < -config.LINEAR_TOL))
+    return out
+
+
+def compute_hole_webs(part: PartGeom, holes: list[Hole]) -> None:
+    """Set each hole's ``web_to_next_hole_mm`` and warn on bores that run into each other."""
+    if len(holes) < 2:
+        return
+    if len(holes) > WEB_MAX_HOLES:
+        part.warnings.append(f"wall between holes skipped: more than {WEB_MAX_HOLES} holes")
+        return
+    for a, b, web, runs_in in hole_pair_webs(holes):
+        for h in (a, b):
+            if h.web_to_next_hole_mm is None or web < h.web_to_next_hole_mm:
+                h.web_to_next_hole_mm = round(web, 4)
+            if runs_in and INTERSECTS_WARNING not in " ".join(h.warnings):
+                h.warnings.append(INTERSECTS_WARNING)
 
 
 # ---------------------------------------------------------------- public entry point
@@ -794,4 +923,5 @@ def detect_holes(part: PartGeom) -> list[Hole]:
     for hole_id, thread in detect_threads(part, holes).items():
         next(h for h in holes if h.id == hole_id).thread = thread
     compute_edge_distances(part, holes)
+    compute_hole_webs(part, holes)
     return holes

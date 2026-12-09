@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
 
-SCHEMA_VERSION = "0.7.0"
+SCHEMA_VERSION = "0.8.0"
 
 AxisLabel = Literal["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
 
@@ -180,12 +180,15 @@ class Hole(_M):
     warnings: list[str] = Field(default_factory=list)
     counterbore_flat: CounterboreFlat | None = None
     thread: ModelledThread | None = None  # absent unless the CAD models the thread
+    # the thinnest wall to another bore of the same part (axis distance minus both radii, 0 when the bores run
+    # into each other); absent for a part with a single hole
+    web_to_next_hole_mm: float | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_optional(self, handler: Any) -> dict[str, Any]:
-        """report.json carries ``counterbore_flat`` and ``thread`` only where they apply."""
+        """report.json carries ``counterbore_flat``, ``thread`` and ``web_to_next_hole_mm`` only where they apply."""
         data: dict[str, Any] = handler(self)
-        for key in ("counterbore_flat", "thread"):
+        for key in ("counterbore_flat", "thread", "web_to_next_hole_mm"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -291,6 +294,12 @@ class Cutout(_M):
     floor_type: Literal["flat", "other", "through"] = "through"
     description: str
     warnings: list[str] = Field(default_factory=list)
+    # what it is, from its shape alone, and which way it looks, in the part's own axes
+    role: Literal["groove", "notch", "pocket", "slot", "step", "opening"] | None = None
+    facing: str | None = (
+        None  # the nearest axis of the face it is cut into: "+X" ... or "oblique (...)"
+    )
+    opens_toward: str | None = None  # a notch or groove that runs out through an edge: that way
 
 
 class CutoutPattern(_M):
@@ -694,6 +703,28 @@ class PmiDimension(_M):
     note: str = ""
 
 
+class PmiTolerance(_M):
+    """A geometric tolerance the STEP file states. It is repeated, not checked: the model's geometry is nominal."""
+
+    id: str  # "GDT001"
+    kind: str  # "flatness", "perpendicularity", "position", ... (the file's tolerance type)
+    value_mm: float  # the size of the tolerance zone
+    zone: Literal["width", "diameter", "spherical_diameter"] = "width"
+    material_condition: Literal["maximum", "least"] | None = None
+    max_value_mm: float | None = None
+    modifiers: list[str] = Field(default_factory=list)  # further modifiers the file states, by name
+    datums: list[str] = Field(default_factory=list)  # datum names, primary first
+    face_ids: list[str] = Field(default_factory=list)
+    note: str = ""
+
+
+class PmiDatum(_M):
+    """A datum the STEP file states, with the faces of this part that carry it."""
+
+    name: str
+    face_ids: list[str] = Field(default_factory=list)
+
+
 class StepData(_M):
     """What the STEP file itself states about a part. Absent when it states none of this."""
 
@@ -703,6 +734,49 @@ class StepData(_M):
     material: StepMaterial | None = None
     layers: list[str] = Field(default_factory=list)
     dimensions: list[PmiDimension] = Field(default_factory=list)
+    tolerances: list[PmiTolerance] = Field(default_factory=list)
+    datums: list[PmiDatum] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_tolerances(self, handler: Any) -> dict[str, Any]:
+        """A part without geometric tolerances or datums is written as it was before they were read."""
+        data: dict[str, Any] = handler(self)
+        for key in ("tolerances", "datums"):
+            if not data.get(key):
+                data.pop(key, None)
+        return data
+
+
+class InsideFacts(_M):
+    """What the inside of a housing-like part measures (open on one side, hollow inside).
+
+    Measured by casting rays along the part's own box axes, so every number is an estimate with
+    the mesh error of the ray casting (a fraction of a percent of the part's size). ``opening_normal``
+    points out of the part through the open side; the inner length and width are the cavity's
+    extent across that direction (``length_axis`` and ``width_axis``, unit vectors in the part's
+    frame), the depth is measured from the rim of the part down to the floor of the cavity.
+    """
+
+    opening_normal: Vec3
+    opens_toward: str
+    rim_centre: (
+        Vec3  # the middle of the opening, at the height of the part's top, in the part's frame
+    )
+    length_axis: Vec3
+    width_axis: Vec3
+    inner_length_mm: float
+    inner_width_mm: float
+    inner_depth_mm: float
+    free_volume_mm3: float
+    cavity_fill: (
+        float  # free volume as a share of the inner length x width x depth box (1 = plain box)
+    )
+    floor_thickness_mm: float | None = None
+    side_wall_mm: float | None = None  # typical thickness of the walls round the cavity
+    faces_inside: int = 0  # faces that line the cavity (its floor and walls and what stands in it)
+    faces_back: int = 0  # faces below the cavity floor, on the closed side (the underside)
+    faces_outside: int = 0  # all other faces (the outer walls and the rim)
+    evidence: str = ""
 
 
 class Part(_M):
@@ -735,13 +809,17 @@ class Part(_M):
     understanding: PartUnderstanding | None = None
     name_cleaned: bool = False  # the name in the file was changed by cleaning; its text is not kept
     from_step: StepData | None = None
+    inside: InsideFacts | None = None
+    # a name for the part that does not depend on its position in the list (see compare/signature.py, part_uid)
+    uid: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_step_data(self, handler: Any) -> dict[str, Any]:
-        """report.json carries ``from_step`` only for a part whose STEP file states something."""
+        """report.json carries ``from_step``, ``inside`` and ``uid`` only for a part that has them."""
         data: dict[str, Any] = handler(self)
-        if data.get("from_step") is None:
-            data.pop("from_step", None)
+        for key in ("from_step", "inside", "uid"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 
@@ -757,13 +835,16 @@ class Instance(_M):
     global_bbox: BBox
     subassembly: str | None = None
     source_file: str | None = None  # the input file, when several files are combined
+    # the part's uid, "#" and a number among the instances of that part (see tree.instance_uids)
+    uid: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_source(self, handler: Any) -> dict[str, Any]:
-        """A single-file report has no ``source_file`` on its instances."""
+        """A single-file report has no ``source_file`` on its instances; an old report has no ``uid``."""
         data: dict[str, Any] = handler(self)
-        if data.get("source_file") is None:
-            data.pop("source_file", None)
+        for key in ("source_file", "uid"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 
@@ -782,7 +863,7 @@ class Contact(_M):
     id: str
     instance_a: str
     instance_b: str
-    kind: Literal["planar_face", "cylindrical_fit", "edge_or_point", "near_miss"]
+    kind: Literal["planar_face", "cylindrical_fit", "edge_or_point", "overlap", "near_miss"]
     min_distance_mm: float
     contact_area_mm2: float | None = None
     normal: Vec3 | None = None
@@ -794,6 +875,48 @@ class Contact(_M):
     def _old_kinds(cls, value: Any) -> Any:
         """Reports and cache entries written before 3571f9a say "point" or "line"."""
         return "edge_or_point" if value in ("point", "line") else value
+
+
+class Mate(_M):
+    """A feature of one part that meets a feature of another, and the gap between them (see assembly/mating.py)."""
+
+    id: str  # "MT001"
+    kind: Literal["groove_rib", "pin_hole"]
+    instance_a: str  # the instance that holds the groove or the bore
+    instance_b: str  # the instance with the rib, tab, block or pin
+    feature_a: str  # a cut-out or hole ID of A
+    feature_b: str  # what meets it in B: a boss ID or "faces F0012 and F0013"
+    clearance_mm: float  # width (groove and rib) or diameter (pin and hole) difference; negative = interference
+    gap_a_mm: float | None = None  # groove and rib: the gap on each of the two walls
+    gap_b_mm: float | None = None
+    fit: Literal["clearance", "transition", "interference"]  # by the number only
+
+
+class PartJoin(_M):
+    """How a cover goes onto a base: which way, how far it goes in, the gaps and what holds it (see
+    assembly/joining.py). Every number is measured on the placed parts; the fit word is by the
+    number only."""
+
+    id: str  # "JN001"
+    base_instance: str  # the instance with the cavity
+    cover_instance: str
+    opens_toward: Vec3  # the way the base's cavity opens, in the assembly frame
+    closes_toward: str  # the axis the cover travels along to go on ("-Z"), or "oblique (...)"
+    kind: Literal["rests_on_rim", "lip_in_cavity", "skirt_over_outside", "lip_and_skirt"]
+    overlap_depth_mm: (
+        float  # how far the cover goes below the rim of the base (0 when it rests on it)
+    )
+    gap_length_low_mm: float | None = None  # lip in the cavity: the gap on each of its four sides
+    gap_length_high_mm: float | None = None
+    gap_width_low_mm: float | None = None
+    gap_width_high_mm: float | None = None
+    clearance_mm: float | None = None  # the smallest of the four gaps; negative = interference
+    fit: Literal["rests", "loose", "slip", "close", "interference"]
+    held_by: list[str] = Field(default_factory=list)  # fastener joints between the two, if any
+    mates: list[str] = Field(
+        default_factory=list
+    )  # mate IDs between the two (groove and rib, pin and hole)
+    evidence: str = ""
 
 
 class FastenerJoint(Inference):
@@ -872,6 +995,18 @@ class AssemblyInfo(_M):
     spatial_facts: list[SpatialFact] = Field(default_factory=list)
     interferences: list[dict[str, Any]] = Field(default_factory=list)
     fastener_shopping_list: list[dict[str, Any]] = Field(default_factory=list)
+    mates: list[Mate] = Field(default_factory=list)  # absent from report.json when none were found
+    joins: list[PartJoin] = Field(
+        default_factory=list
+    )  # absent from report.json when none were found
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_mates(self, handler: Any) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        for key in ("mates", "joins"):
+            if not data.get(key):
+                data.pop(key, None)
+        return data
 
     @property
     def fasteners(self) -> list[FastenerJoint]:

@@ -69,6 +69,46 @@ def _point_triangles_distance(p: Vec, a: np.ndarray, b: np.ndarray, c: np.ndarra
     return np.asarray(np.linalg.norm(q - p, axis=1))
 
 
+EARLY_POINTS = 16  # checked one by one before the batches
+BATCH_POINTS = 64  # points per numpy call
+CELL_BLOCK = 2_000_000  # (triangle, cell) pairs expanded per step while a grid is built
+
+
+def _cell_members(first: np.ndarray, last: np.ndarray) -> dict[tuple[int, int, int], np.ndarray]:
+    """Cell -> the triangles whose box reaches it, in ascending order.
+
+    *first* and *last* are (n, 3) integer cell indices, none negative: triangle k covers every cell from ``first[k]``
+    to ``last[k]``. The same lists a loop over triangles and cells builds, made with numpy (that loop was most of the
+    time of a symmetry check on an assembly of many parts).
+    """
+    span = last - first + 1
+    count = span.prod(axis=1)
+    dims = last.max(axis=0) + 1
+    ends = np.cumsum(count)
+    keys, owners, start = [], [], 0
+    while start < len(count):
+        base = ends[start - 1] if start else 0
+        stop = max(int(np.searchsorted(ends, base + CELL_BLOCK, side="right")), start + 1)
+        n = count[start:stop]
+        owner = np.repeat(np.arange(start, stop), n)
+        local = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+        ny, nz = span[owner, 1], span[owner, 2]
+        i = first[owner, 0] + local // (ny * nz)
+        j = first[owner, 1] + (local // nz) % ny
+        k = first[owner, 2] + local % nz
+        keys.append((i * dims[1] + j) * dims[2] + k)
+        owners.append(owner)
+        start = stop
+    key, owner = np.concatenate(keys), np.concatenate(owners)
+    order = np.argsort(key, kind="stable")  # stable: triangles stay ascending within a cell
+    key, owner = key[order], owner[order]
+    at = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
+    i, rest = np.divmod(key[at], dims[1] * dims[2])
+    j, k = np.divmod(rest, dims[2])
+    cells = zip(i.tolist(), j.tolist(), k.tolist(), strict=True)
+    return dict(zip(cells, np.split(owner, at[1:]), strict=True))
+
+
 class SurfaceGrid:
     """Grid over triangles; ``distance_within`` returns the distance to the surface if < tol."""
 
@@ -80,17 +120,9 @@ class SurfaceGrid:
         self.lo = lo
         diag = float(np.linalg.norm(hi - lo))
         self.cell = max(4.0 * tol, diag / 48.0)
-        self.cells: dict[tuple[int, int, int], list[int]] = {}
-        tmin = (self.tri.min(axis=1) - tol - lo) / self.cell
-        tmax = (self.tri.max(axis=1) + tol - lo) / self.cell
-        for k in range(len(self.tri)):
-            i0, j0, k0 = np.floor(tmin[k]).astype(int)
-            i1, j1, k1 = np.floor(tmax[k]).astype(int)
-            for i in range(i0, i1 + 1):
-                for j in range(j0, j1 + 1):
-                    for m in range(k0, k1 + 1):
-                        self.cells.setdefault((i, j, m), []).append(k)
-        self._arr = {key: np.array(v) for key, v in self.cells.items()}
+        first = np.floor((self.tri.min(axis=1) - tol - lo) / self.cell).astype(np.int64)
+        last = np.floor((self.tri.max(axis=1) + tol - lo) / self.cell).astype(np.int64)
+        self._arr = _cell_members(first, last)
 
     def distance_within(self, p: Vec) -> float | None:
         """Distance from *p* to the surface when it is below the tolerance, else None."""
@@ -103,11 +135,35 @@ class SurfaceGrid:
         return d if d < self.tol else None
 
     def all_within(self, pts: np.ndarray) -> tuple[bool, float]:
-        """(every point within tol, largest distance found); stops at the first miss."""
+        """(every point within tol, largest distance found); a miss gives ``(False, inf)``.
+
+        The first ``EARLY_POINTS`` points go one by one (the points are shuffled, so a candidate that fails
+        usually fails there, cheaply). The rest are checked in batches: every (point, triangle) pair of a batch
+        goes through one numpy call. The arithmetic is row by row, so each distance is the same float as the
+        one-by-one version gives; the largest of them and the smallest per point do not depend on the order.
+        """
         worst = 0.0
-        for p in pts:
+        for p in pts[:EARLY_POINTS]:
             d = self.distance_within(p)
             if d is None:
                 return False, float("inf")
             worst = max(worst, d)
+        rest = pts[EARLY_POINTS:]
+        for start in range(0, len(rest), BATCH_POINTS):
+            chunk = rest[start : start + BATCH_POINTS]
+            keys = np.floor((chunk - self.lo) / self.cell).astype(int)
+            cands: list[np.ndarray] = []
+            for key in map(tuple, keys):
+                cand = self._arr.get(key)
+                if cand is None:
+                    return False, float("inf")
+                cands.append(cand)
+            counts = np.array([len(c) for c in cands])
+            tris = self.tri[np.concatenate(cands)]
+            owner = np.repeat(np.arange(len(chunk)), counts)
+            dist = _point_triangles_distance(chunk[owner], tris[:, 0], tris[:, 1], tris[:, 2])
+            nearest = np.minimum.reduceat(dist, np.cumsum(counts) - counts)
+            if bool((nearest >= self.tol).any()):
+                return False, float("inf")
+            worst = max(worst, float(nearest.max()))
         return True, worst

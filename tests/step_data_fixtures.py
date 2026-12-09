@@ -15,6 +15,7 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.Interface import Interface_Static
+from OCP.OCP.collections import Sequence_TDF_Label
 from OCP.Quantity import Quantity_Color, Quantity_TOC_RGB
 from OCP.STEPCAFControl import STEPCAFControl_Writer
 from OCP.STEPControl import STEPControl_AsIs
@@ -26,12 +27,20 @@ from OCP.TopAbs import TopAbs_FACE
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 from OCP.XCAFApp import XCAFApp_Application
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_DatumObject as DatumObject
 from OCP.XCAFDimTolObjects import XCAFDimTolObjects_DimensionObject as DimObject
 from OCP.XCAFDimTolObjects import XCAFDimTolObjects_DimensionType as DimType
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceMatReqModif as MaterialModifier
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceModif as Modifier
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceObject as ToleranceObject
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceType as ToleranceType
+from OCP.XCAFDimTolObjects import XCAFDimTolObjects_GeomToleranceTypeValue as ZoneValue
 from OCP.XCAFDoc import (
     XCAFDoc_ColorType,
+    XCAFDoc_Datum,
     XCAFDoc_Dimension,
     XCAFDoc_DocumentTool,
+    XCAFDoc_GeomTolerance,
     XCAFDoc_ShapeTool,
 )
 
@@ -46,6 +55,19 @@ class Dim:
 
 
 @dataclass
+class Tol:
+    """A geometric tolerance to write: its kind, value in mm, the face it is on and the datum it refers to."""
+
+    kind: str  # a GeomToleranceType member name without the prefix, e.g. "Flatness"
+    value: float
+    face: str  # "top", "bottom" or "side" of the box
+    datum: str | None = None  # the name of a datum of the same part, e.g. "A"
+    zone: str | None = None  # "Diameter" or "SphericalDiameter"
+    material: str | None = None  # "M" or "L"
+    modifier: str | None = None  # a GeomToleranceModif member name without the prefix
+
+
+@dataclass
 class PartSpec:
     name: str
     shape: str = "box"  # "box" 25 x 10 x 5, or "holed" (the box with a 6 mm hole through Z)
@@ -54,6 +76,8 @@ class PartSpec:
     layer: str | None = None
     description: str | None = None
     dims: list[Dim] = field(default_factory=list)
+    tols: list[Tol] = field(default_factory=list)
+    datums: dict[str, str] = field(default_factory=dict)  # name -> face ("top", "bottom", "side")
 
 
 def _shape(kind: str) -> TopoDS_Shape:
@@ -103,6 +127,63 @@ def _add_dimension(doc: TDocStd_Document, st: XCAFDoc_ShapeTool, label: TDF_Labe
     XCAFDoc_Dimension.Set_s(dim_label).SetObject(obj)
 
 
+_BOX_FACES = {"bottom": (2, 0.0), "top": (2, 5.0), "side": (0, 25.0)}  # axis and centroid value
+
+
+def _add_tolerances(
+    doc: TDocStd_Document, st: XCAFDoc_ShapeTool, label: TDF_Label, spec: PartSpec
+) -> None:
+    dt = XCAFDoc_DocumentTool.DimTolTool_s(doc.Main())
+    faces = _faces(XCAFDoc_ShapeTool.GetShape_s(label))
+    made: dict[str, TDF_Label] = {}
+
+    def sub_shape(where: str) -> TDF_Label:
+        if where not in made:
+            axis, value = _BOX_FACES[where]
+            made[where] = st.AddSubShape(
+                label, next(f for c, f in faces if abs(c[axis] - value) < 1e-6)
+            )
+        return made[where]
+
+    def sequence(where: str) -> Sequence_TDF_Label:
+        seq = Sequence_TDF_Label()
+        seq.Append(sub_shape(where))
+        return seq
+
+    datums: dict[str, TDF_Label] = {}
+    for position, (name, where) in enumerate(sorted(spec.datums.items()), 1):
+        datum = dt.AddDatum()
+        obj = DatumObject()
+        obj.SetName(TCollection_HAsciiString(name))
+        obj.SetPosition(position)
+        XCAFDoc_Datum.Set_s(datum).SetObject(obj)
+        dt.SetDatum(sequence(where), datum)
+        datums[name] = datum
+    for tol in spec.tols:
+        label_t = dt.AddGeomTolerance()
+        obj_t = ToleranceObject()
+        obj_t.SetType(getattr(ToleranceType, f"XCAFDimTolObjects_GeomToleranceType_{tol.kind}"))
+        obj_t.SetValue(tol.value)
+        if tol.zone:
+            obj_t.SetTypeOfValue(
+                getattr(ZoneValue, f"XCAFDimTolObjects_GeomToleranceTypeValue_{tol.zone}")
+            )
+        if tol.material:
+            obj_t.SetMaterialRequirementModifier(
+                getattr(
+                    MaterialModifier, f"XCAFDimTolObjects_GeomToleranceMatReqModif_{tol.material}"
+                )
+            )
+        if tol.modifier:
+            obj_t.AddModifier(
+                getattr(Modifier, f"XCAFDimTolObjects_GeomToleranceModif_{tol.modifier}")
+            )
+        XCAFDoc_GeomTolerance.Set_s(label_t).SetObject(obj_t)
+        dt.SetGeomTolerance(sequence(tol.face), label_t)
+        if tol.datum:
+            dt.SetDatumToGeomTol(datums[tol.datum], label_t)
+
+
 def write_step_data_fixture(path: Path, parts: list[PartSpec]) -> Path:
     """Write a STEP file with the given parts (one free shape each) and what the specs state."""
     app = XCAFApp_Application.GetApplication_s()
@@ -112,7 +193,7 @@ def write_step_data_fixture(path: Path, parts: list[PartSpec]) -> Path:
     ct = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
     mt = XCAFDoc_DocumentTool.MaterialTool_s(doc.Main())
     lt = XCAFDoc_DocumentTool.LayerTool_s(doc.Main())
-    wants_dims = False
+    wants_dims = wants_tols = False
     for spec in parts:
         label = st.AddShape(_shape(spec.shape), False)
         TDataStd_Name.Set_s(label, TCollection_ExtendedString(spec.name))
@@ -137,6 +218,9 @@ def write_step_data_fixture(path: Path, parts: list[PartSpec]) -> Path:
         for d in spec.dims:
             _add_dimension(doc, st, label, d)
             wants_dims = True
+        if spec.tols or spec.datums:
+            _add_tolerances(doc, st, label, spec)
+            wants_dims = wants_tols = True
     writer = STEPCAFControl_Writer()
     for mode in ("SetColorMode", "SetNameMode", "SetLayerMode", "SetPropsMode", "SetMaterialMode"):
         getattr(writer, mode)(True)
@@ -152,5 +236,8 @@ def write_step_data_fixture(path: Path, parts: list[PartSpec]) -> Path:
             old = f"PRODUCT('{spec.name}','{spec.name}','',"
             assert old in text, old
             text = text.replace(old, f"PRODUCT('{spec.name}','{spec.name}','{spec.description}',")
+    if wants_tols:  # this writer labels tolerance values METRE although they are given in mm
+        assert "SI_UNIT($,.METRE.)" in text
+        text = text.replace("SI_UNIT($,.METRE.)", "SI_UNIT(.MILLI.,.METRE.)")
     path.write_text(text, encoding="latin-1")
     return path

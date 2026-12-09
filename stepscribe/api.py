@@ -19,16 +19,19 @@ from stepscribe.analysis import (
     AnalyzeOptions,
     analyze_brep_file,
     assign_part_ids,
+    base_name,
     bore_chunk,
     may_split_bores,
     memory_advice,
     split_bodies,
     worker_choice,
 )
+from stepscribe.compare.signature import assign_uids
 from stepscribe.features.holes import assemble_bores
-from stepscribe.geometry.occ_utils import unique_subshapes
+from stepscribe.geometry.occ_utils import most_inner_loops, unique_subshapes
 from stepscribe.geometry.part_geom import PartGeom
-from stepscribe.io.step_apply import step_data
+from stepscribe.ids import id_key
+from stepscribe.io.step_apply import step_data, unattached_warning
 from stepscribe.io.step_reader import StepModel, StepReadError, read_step
 from stepscribe.models.schema import SCHEMA_VERSION, Meta, Part, Report, SourceFile
 from stepscribe.progress import Tracker
@@ -105,7 +108,8 @@ def _analyse_bodies(
 
     from OCP.BRepTools import BRepTools
 
-    choice = worker_choice(len(bodies), max(faces.values(), default=0))
+    loops = max((most_inner_loops(shape) for _k, _n, shape, _c in bodies), default=0)
+    choice = worker_choice(len(bodies), max(faces.values(), default=0), max_loops=loops)
     workers = choice.workers
     text = choice.describe()
     if len(bodies) < PARALLEL_MIN_PARTS or sum(faces.values()) < PARALLEL_MIN_FACES:
@@ -160,7 +164,7 @@ def _analyse_bodies(
             order = sorted(range(len(bodies)), key=lambda i: -faces[id(bodies[i][2])])  # big first
             tracker.stage("parts", f"analysing {len(bodies)} parts on {workers} processes")
             retry: list[int] = []
-            split = may_split_bores(workers, max(faces.values(), default=0))  # memory rule
+            split = may_split_bores(workers, max(faces.values(), default=0), max_loops=loops)
             try:
                 with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn")) as pool:
                     pending: dict[Future[Any], tuple[str, int]] = {}
@@ -338,15 +342,33 @@ def analyze_full(
             [d for d in model.dimensions if d.owner_key == key],
             model.original_unit,
             opts,
+            [t for t in model.tolerances if t.owner_key == key],
+            [d for d in model.datums if d.owner_key == key],
         )
         ap = AnalyzedPart(part, geom)
         parts.append(ap)
         proto_parts.setdefault(key, []).append(ap)
+    lost = unattached_warning(model.tolerances, model.datums)
+    if lost:
+        warnings.append(lost)
     assign_part_ids([ap.part for ap in parts])
-    parts.sort(key=lambda ap: ap.part.id)
+    assign_uids([ap.part for ap in parts])  # after the IDs: a uid does not depend on them
+    parts.sort(key=lambda ap: id_key(ap.part.id))
     known = {ap.part.name for ap in parts}
+    bodies_of: dict[str, list[str]] = {}
+    for ap in parts:
+        if base_name(ap.part.name) != ap.part.name:
+            bodies_of.setdefault(base_name(ap.part.name), []).append(ap.part.name)
     for name in opts.extra.get("part_masses", {}):
-        if name not in known:
+        if name in known:
+            continue
+        if name in bodies_of:  # a mass is not split between bodies silently
+            body_names = sorted(bodies_of[name])
+            warnings.append(
+                f"design_context.yaml gives mass_g for '{name}', which is {len(body_names)} bodies: give each "
+                f"body its own mass ({', '.join(body_names)}); not used"
+            )
+        else:
             warnings.append(
                 f"design_context.yaml gives mass_g for '{name}', which is not a part name: not used"
             )
@@ -372,6 +394,10 @@ def analyze_full(
     tracker.stage("assembly", "building assembly relationships")
     with timings.stage("assembly"):
         report.assembly = build_assembly(analysis, opts, tracker)
+    if report.assembly is not None:
+        from stepscribe.assembly.duplicates import duplicate_placement_warnings
+
+        report.warnings.extend(duplicate_placement_warnings(report))
     if combined and report.assembly is not None:
         _mark_sources(report)
     if opts.understanding:
@@ -422,7 +448,7 @@ def restore_analysis(
             ap = AnalyzedPart(by_name[name].pop(0), PartGeom(name, shape))
             parts.append(ap)
             proto_parts.setdefault(key, []).append(ap)
-    parts.sort(key=lambda ap: ap.part.id)
+    parts.sort(key=lambda ap: id_key(ap.part.id))
     return Analysis(
         report, model, parts, {k: [ap.part.id for ap in v] for k, v in proto_parts.items()}
     )

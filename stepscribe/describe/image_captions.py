@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 
 from stepscribe.describe.phrases import fmt
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Contact, Part, Report, WeakSpot
 
 MAX_HOLE_LABELS = 40  # holes named on a hole map (the rest stay in the hole table)
@@ -25,14 +26,20 @@ KINDS = {
     "features": "feature highlight",
     "section": "section view",
     "walls": "wall thickness heat map",
+    "cuts": "cross-section sheet",
+    "details": "detail sheet",
+    "below": "bottom, back and left views",
+    "opened": "opened assembly",
     "contacts": "contact map",
     "links": "link colour map",
     "kinematic": "kinematic diagram",
     "ranges": "joint range image",
 }
-_NAME = re.compile(r"^images/parts/(PRT\d+)_(holes|views|weak|features|section|walls)\.png$")
+_NAME = re.compile(
+    r"^images/parts/(PRT\d+)_(holes|views|weak|features|section|walls|cuts|details|below)\.png$"
+)
 _ASSEMBLY = re.compile(
-    r"^images/(contact_map|link_map|kinematic_diagram|kinematic_axes|kinematic_ranges)\.png$"
+    r"^images/(contact_map|link_map|kinematic_diagram|kinematic_axes|kinematic_ranges|assembly_opened)\.png$"
 )
 
 
@@ -154,7 +161,7 @@ def section_plane(part: Part) -> tuple[int, float]:
     lo = [part.bbox.min.x, part.bbox.min.y, part.bbox.min.z]
     hi = [part.bbox.max.x, part.bbox.max.y, part.bbox.max.z]
     if part.holes:
-        h = max(part.holes, key=lambda x: (x.diameter_mm, x.id))
+        h = max(part.holes, key=lambda x: (x.diameter_mm, id_key(x.id)))
         d = [abs(h.axis.direction.x), abs(h.axis.direction.y), abs(h.axis.direction.z)]
         axis = d.index(min(d))
         return axis, [h.axis.origin.x, h.axis.origin.y, h.axis.origin.z][axis]
@@ -172,6 +179,39 @@ def _section_caption(part: Part) -> Caption:
         "It shows the wall thickness and the inside along that plane."
     )
     return Caption("section view", text, [part.id], f"{part_file_hint(part.id)}, header and Holes")
+
+
+def _cuts_caption(part: Part) -> Caption:
+    text = (
+        f"Part {part.id} cut by planes at the heights where its outline changes, one panel per cut, "
+        "drawn flat as black outlines. Each panel is titled with its axis and height (part frame) and "
+        "gives the size of the outline, its area and the number of islands and holes. The panels "
+        "with the largest change are shown; every cut is in the Cross-sections table of the part file."
+    )
+    return Caption(
+        "cross-section sheet", text, [part.id], f"{part_file_hint(part.id)}, Cross-sections"
+    )
+
+
+def _details_caption(part: Part) -> Caption:
+    from stepscribe.render.detail_view import MAX_PANELS, SMALL_MM, detail_panels
+
+    panels, more = detail_panels(part)
+    text = (
+        f"Part {part.id}: one zoomed panel for each cut-out whose narrow side is under {SMALL_MM:g} mm "
+        f"({len(panels)} drawn, smallest first). Each panel looks straight at the face the cut-out is cut "
+        "into; its frame is six times the cut-out's width (at least 2 mm). The title gives the cut-out's ID, "
+        "role and the way it faces (part axes); under it are its width, length and depth in mm. The bar "
+        "at the bottom of each panel is a scale in mm."
+    )
+    if more:
+        text += f" {more} more small cut-outs are not drawn (at most {MAX_PANELS} panels); they are in the Cut-outs table."
+    return Caption(
+        "detail sheet",
+        text,
+        [part.id, *(p.id for p in panels)],
+        f"{part_file_hint(part.id)}, Cut-outs",
+    )
 
 
 def _walls_caption(part: Part) -> Caption:
@@ -225,7 +265,7 @@ def selected_contacts(report: Report) -> list[Contact]:
     if report.assembly is None:
         return []
     real = [c for c in report.assembly.contacts if c.kind in ("planar_face", "cylindrical_fit")]
-    real.sort(key=lambda c: (-(c.contact_area_mm2 or 0.0), c.id))
+    real.sort(key=lambda c: (-(c.contact_area_mm2 or 0.0), id_key(c.id)))
     return real[:MAX_CONTACTS]
 
 
@@ -311,6 +351,31 @@ def _kinematic_caption(report: Report, skeleton: bool) -> Caption:
     )
 
 
+def _below_caption(part: Part) -> Caption:
+    return Caption(
+        "bottom, back and left views",
+        f"Part {part.id}: the three sides the front, right and top views leave out, as orthographic views with "
+        "the overall sizes drawn. With the views sheet, all six sides of the part are shown. The underside of a "
+        "cover, and the back of a part, are here.",
+        [part.id],
+        f"{part_file_hint(part.id)}, Dimensions",
+    )
+
+
+def _opened_caption(report: Report) -> Caption:
+    from stepscribe.render.inside_view import MIN_COVER_FRACTION
+
+    return Caption(
+        "opened assembly",
+        "The part that covers the others (the highest one whose footprint spans at least "
+        f"{round(100 * MIN_COVER_FRACTION)}% of the assembly's) is lifted off. Left: what is under it, seen "
+        "from high above and in front, so the inside of a housing shows. Right: the lifted part alone, seen "
+        "from below, so its underside shows. The titles name the lifted part.",
+        [p.id for p in report.parts],
+        "02_assembly.md",
+    )
+
+
 def caption_for(rel: str, report: Report) -> Caption | None:
     """The caption of an extra image, or None when *rel* is not one of them."""
     am = _ASSEMBLY.match(rel)
@@ -321,6 +386,8 @@ def caption_for(rel: str, report: Report) -> Caption | None:
             return _links_caption(report)
         if am.group(1) == "kinematic_ranges":
             return _ranges_caption(report)
+        if am.group(1) == "assembly_opened":
+            return _opened_caption(report)
         return _kinematic_caption(report, am.group(1) == "kinematic_diagram")
     m = _NAME.match(rel)
     if not m:
@@ -338,6 +405,12 @@ def caption_for(rel: str, report: Report) -> Caption | None:
         return _features_caption(part)
     if m.group(2) == "section":
         return _section_caption(part)
+    if m.group(2) == "cuts":
+        return _cuts_caption(part)
+    if m.group(2) == "details":
+        return _details_caption(part)
+    if m.group(2) == "below":
+        return _below_caption(part)
     return _walls_caption(part)
 
 

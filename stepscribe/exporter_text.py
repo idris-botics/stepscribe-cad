@@ -18,6 +18,7 @@ from stepscribe.describe.assembly_describer import assembly_core_context
 from stepscribe.describe.budget import PackSections, estimate_tokens
 from stepscribe.describe.image_captions import caption_for
 from stepscribe.describe.part_describer import level2_context
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Part, Report
 from stepscribe.pack.writer import PackBuild
 from stepscribe.text_safety import DATA_NOTICE
@@ -285,8 +286,17 @@ def compose_full(
         assembly = "## Assembly\n\nThis file contains a single part, so there are no assembly relationships."
     ctx_md = ""
     if build.ctx or build.qa:
+        from stepscribe.understanding.components import component_lines
+        from stepscribe.understanding.intent import intent_lines, parse_intent
+
         ctx_md = retitle(
-            env.get_template("04_design_context.md.j2").render(ctx=build.ctx, qa=build.qa), 3
+            env.get_template("04_design_context.md.j2").render(
+                ctx=build.ctx,
+                qa=build.qa,
+                intent=intent_lines(parse_intent(build.ctx), report),
+                components=component_lines(build.ctx, report),
+            ),
+            3,
         )
     answers = u["answers"] if u["answers"] != NOT_ANALYSED else ""
     context_block = "\n\n".join(x for x in (ctx_md, retitle(answers, 3) if answers else "") if x)
@@ -355,7 +365,7 @@ def _fit(builder: Callable[[int], str], start: int, cap: int) -> str:
 def _spot_sort(report: Report) -> list[Any]:
     u = report.understanding
     spots = list(u.weak_spots) if u else []
-    return sorted(spots, key=lambda w: (SEVERITY_ORDER.get(w.severity, 9), w.id))
+    return sorted(spots, key=lambda w: (SEVERITY_ORDER.get(w.severity, 9), id_key(w.id)))
 
 
 def compose_small(

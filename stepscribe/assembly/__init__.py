@@ -10,14 +10,17 @@ import numpy as np
 
 from stepscribe import timings
 from stepscribe.assembly.bom import build_bom
-from stepscribe.assembly.contacts import detect_contacts
+from stepscribe.assembly.contacts import detect_contacts, part_faces
 from stepscribe.assembly.interference import find_interferences
+from stepscribe.assembly.joining import find_joins
 from stepscribe.assembly.joints import detect_joints, shopping_list
+from stepscribe.assembly.mating import find_mates
 from stepscribe.assembly.relations import build_relations
 from stepscribe.assembly.spatial import spatial_facts
 from stepscribe.assembly.tree import (
     InstanceData,
     build_subassemblies,
+    instance_uids,
     to_schema_instance,
     union_bounds,
 )
@@ -65,12 +68,18 @@ def build_assembly(
     if len(instances) < 2:
         return None
     gbox = union_bounds(instances)
+    with timings.stage("assembly.contacts.part_faces"):
+        faces = {i.part_id: part_faces(i.ap.geom) for i in instances}
     with timings.stage("assembly.contacts"):
-        contacts = detect_contacts(instances, tracker)
+        contacts = detect_contacts(instances, tracker, faces)
+    with timings.stage("assembly.mates"):
+        mates = find_mates(instances, faces)
     with timings.stage("assembly.joints"):
         joints = detect_joints(instances, opts.pivot_min_diameter_mm, opts.pivot_min_length_ratio)
     # a pivot or a large bore pair is not a bolted joint
     fasteners = [j for j in joints if not j.pivot_candidate and not j.bore_pair]
+    with timings.stage("assembly.joins"):
+        joins = find_joins(instances, fasteners, mates)
     with timings.stage("assembly.relations"):
         relations = build_relations(instances, contacts, fasteners, opts.up)
     masses = [i.ap.part.mass.mass_g for i in instances]
@@ -81,11 +90,12 @@ def build_assembly(
         weights = np.array([m or 0.0 for m in masses])
         cents = np.array([i.to_global_point(_centroid(i)) for i in instances])
         com = vec3((weights[:, None] * cents).sum(axis=0) / total)
+    uids = instance_uids(instances)
     return AssemblyInfo(
         root_name=analysis.model.root_name,
         up_axis=opts.up,
         front_axis=opts.front,
-        instances=[to_schema_instance(i, None) for i in instances],
+        instances=[to_schema_instance(i, None, uids[i.id]) for i in instances],
         subassemblies=build_subassemblies(instances),
         bom=build_bom(instances),
         global_bbox=gbox,
@@ -97,6 +107,8 @@ def build_assembly(
         spatial_facts=spatial_facts(instances, contacts, gbox, opts.up, opts.front),
         interferences=find_interferences(instances) if opts.check_interference else [],
         fastener_shopping_list=shopping_list(fasteners),
+        mates=mates,
+        joins=joins,
     )
 
 

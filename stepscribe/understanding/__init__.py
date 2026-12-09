@@ -36,6 +36,12 @@ def part_understanding(
         for fid in fl.face_ids:
             feature_faces.setdefault(fid, fl.id)
     aag = build_aag(geom, feature_faces)
+    if aag.skipped_edges:
+        note = (
+            f"{aag.skipped_edges} face-adjacency edge(s) could not be classified and were left out"
+        )
+        if note not in part.warnings:
+            part.warnings.append(note)
     features = structural_features(aag, part)
     axes = [np.array([a.x, a.y, a.z]) for a in part.obb.axes]
     sym = part_symmetry(geom, axes)
@@ -215,6 +221,52 @@ class UnderstandingPipeline:
         und.kinematics_debug = self.kin_debug
         return und
 
+    def _apply_intent(self, context: dict | None, report: Any) -> None:  # type: ignore[type-arg]
+        """The designer's `joined:` pairs (one rigid link each) and the check of the `features:` notes."""
+        from stepscribe.understanding.intent import apply_joined, parse_intent, resolve_notes
+
+        try:
+            intent = parse_intent(context)
+        except ValueError as exc:
+            if str(exc) not in report.warnings:
+                report.warnings.append(str(exc))
+            return
+        found: list[str] = []
+        from stepscribe.understanding.components import check_components, parse_components
+
+        try:
+            comps = parse_components(context)
+        except ValueError as exc:
+            found.append(str(exc))
+            comps = None
+        if comps:
+            found += check_components(comps, report)[1]
+        if not intent:
+            for w in found:
+                if w not in report.warnings:
+                    report.warnings.append(w)
+            return
+        apply_joined(self.kin, self.ctx, intent, report, found)
+        found += resolve_notes(intent, report)[1]
+        for w in found:
+            if w not in report.warnings:
+                report.warnings.append(w)
+
+    @staticmethod
+    def _joined_extras(context: dict | None, report: Any) -> list[str]:  # type: ignore[type-arg]
+        from stepscribe.understanding.intent import joined_instance_pairs, parse_intent
+
+        try:
+            intent = parse_intent(context)
+        except ValueError:
+            return []
+        out = []
+        for j, (xa, xb) in zip(intent.joined, joined_instance_pairs(intent, report), strict=True):
+            if xa and xb:
+                how = f" ({j.how})" if j.how else ""
+                out.append(f"Designer: {j.a} and {j.b} are one rigid piece{how}")
+        return out
+
     def _apply_declared(self, effects: Effects, context: dict | None, report: Any) -> None:  # type: ignore[type-arg]
         """The designer's `kinematics:` section, then interview answers about base, axes and signs."""
         from stepscribe.understanding.declared import (
@@ -313,6 +365,7 @@ class UnderstandingPipeline:
                     jid
                 ].description += f"; range {rng[0]:g} to {rng[1]:g} given by the designer"
         self._apply_declared(effects, context, report)
+        self._apply_intent(context, report)
         stab = load = None
         payload = None
         if asm is not None and ctx is not None:
@@ -343,6 +396,7 @@ class UnderstandingPipeline:
             for k, v in sorted(effects.text.items())
             if k in ("purpose", "load", "environment")
         ]
+        extras += self._joined_extras(context, report)
         if payload is not None:
             extras.append(f"Designer payload: {effects.payload_g:g} g at the end of the arm")
         if extras:

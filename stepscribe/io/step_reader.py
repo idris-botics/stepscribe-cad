@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,13 +29,18 @@ from OCP.XCAFDoc import (
 )
 
 from stepscribe.io.step_meta import (
+    RawDatum,
     RawDimension,
+    RawTolerance,
     StepMeta,
     layer_names,
+    over_limit_warning,
     read_description,
     read_dimensions,
     read_material,
+    read_tolerances,
 )
+from stepscribe.io.step_text import non_utf8_warning
 from stepscribe.text_safety import clean_name
 
 
@@ -93,32 +99,90 @@ class StepModel:
     warnings: list[str] = field(default_factory=list)
     sources: list[SourceRec] = field(default_factory=list)  # empty for a single file
     dimensions: list[RawDimension] = field(default_factory=list)  # PMI of the whole file
+    tolerances: list[RawTolerance] = field(default_factory=list)  # geometric tolerances, likewise
+    datums: list[RawDatum] = field(default_factory=list)
 
 
 _UNIT_PREFIX = {
-    ".MILLI.": "mm",
-    ".CENTI.": "cm",
+    ".EXA.": "Em",
+    ".PETA.": "Pm",
+    ".TERA.": "Tm",
+    ".GIGA.": "Gm",
+    ".MEGA.": "Mm",
     ".KILO.": "km",
+    ".HECTO.": "hm",
+    ".DECA.": "dam",
+    ".DECI.": "dm",
+    ".CENTI.": "cm",
+    ".MILLI.": "mm",
+    ".MICRO.": "um",
+    ".NANO.": "nm",
+    ".PICO.": "pm",
+    ".FEMTO.": "fm",
+    ".ATTO.": "am",
     "$": "m",
 }
+_CONVERSION_NAME = {"inch": "in", "foot": "ft"}
+_UNIT_CHUNK = 1 << 20  # the file is read in pieces of this many characters
+
+
+def _entities(path: Path) -> Iterator[str]:
+    """The ``;``-terminated entities of a STEP file, read in chunks (a partial one is carried over)."""
+    carry = ""
+    with path.open(encoding="latin-1", errors="ignore") as fh:
+        while chunk := fh.read(_UNIT_CHUNK):
+            parts = (carry + chunk).split(";")
+            carry = parts.pop()
+            yield from parts
+    if carry.strip():
+        yield carry
+
+
+def _length_unit_of(entity: str) -> tuple[str, bool] | None:
+    """``(unit, is a conversion unit)`` of an entity that defines a length unit, else None."""
+    if "LENGTH_UNIT" not in entity.upper():
+        return None
+    m = re.search(r"CONVERSION_BASED_UNIT\s*\(\s*'([^']*)'", entity, re.I)
+    if m:
+        name = m.group(1).strip().lower()
+        return _CONVERSION_NAME.get(name, name), True
+    m = re.search(r"SI_UNIT\s*\(\s*([^,)]*?)\s*,\s*\.METRE\.", entity, re.I)
+    if m:
+        return _UNIT_PREFIX.get(m.group(1).strip().upper(), "mm"), False
+    return None
 
 
 def detect_original_unit(path: str | Path) -> str:
-    """Original length unit by scanning the STEP text (OCCT converts to mm itself)."""
-    text = Path(path).read_text(encoding="latin-1", errors="ignore")
-    m = re.search(r"CONVERSION_BASED_UNIT\s*\(\s*'([A-Za-z ]+)'", text)
-    if m:
-        name = m.group(1).strip().lower()
-        return {"inch": "in", "foot": "ft"}.get(name, name)
-    for m in re.finditer(
-        r"LENGTH_UNIT\s*\(\s*\)\s*NAMED_UNIT\s*\(\s*\*\s*\)\s*SI_UNIT\s*\(([^)]*)\)", text
-    ):
-        prefix = m.group(1).split(",")[0].strip()
-        return _UNIT_PREFIX.get(prefix, "mm")
-    m = re.search(r"SI_UNIT\s*\(\s*(\.\w+\.|\$)\s*,\s*\.METRE\.", text)
-    if m:
-        return _UNIT_PREFIX.get(m.group(1), "mm")
-    return "mm"
+    """Original length unit from the length unit entity (OCCT converts to mm itself).
+
+    Only an entity that defines a LENGTH_UNIT counts, so a plane-angle unit such as DEGREE is never read as the
+    length unit. When the file's units context lists its units, the one it lists is used; otherwise a conversion
+    based length unit (inch, foot) wins over the SI one that defines it, and else the first SI length unit.
+    No match: "mm".
+    """
+    by_id: dict[int, tuple[str, bool]] = {}
+    context: set[int] | None = None
+    loose: list[tuple[str, bool]] = []
+    for entity in _entities(Path(path)):
+        head = re.match(r"\s*#(\d+)\s*=\s*(.*)", entity, re.S)
+        eid, body = (int(head.group(1)), head.group(2)) if head else (None, entity)
+        unit = _length_unit_of(body)
+        if unit is not None:
+            loose.append(unit)
+            if eid is not None:
+                by_id[eid] = unit
+        if context is None:
+            listing = re.search(r"GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^)]*)\)", body, re.I)
+            if listing:
+                context = {int(n) for n in re.findall(r"#(\d+)", listing.group(1))}
+        if context is not None:
+            listed = [by_id[n] for n in sorted(context) if n in by_id]
+            if listed:
+                return listed[0][0]
+    for name, is_conversion in loose:
+        if is_conversion:
+            return name
+    return loose[0][0] if loose else "mm"
 
 
 def _raw_label_name(label: TDF_Label) -> str | None:
@@ -183,6 +247,11 @@ def _instance_name(occurrence: str | None, product: str | None) -> str:
     return occurrence or product or "Part"
 
 
+def _path_part(name: str) -> str:
+    """A name as one level of an instance path: a ``/`` inside a name must not look like a level."""
+    return name.replace("/", "-")
+
+
 def _is_generic(name: str | None) -> bool:
     return (
         name is None
@@ -200,6 +269,8 @@ class _Walker:
         self.model = model
         self.counter = 0
         self.layers: dict[str, list[str]] = {}
+        self.used: dict[str, int] = {}  # how often each base path was taken: X, X:2, X:3
+        self.emitted: set[str] = set()  # every path given out, so no two instances share one
 
     def proto(self, label: TDF_Label) -> ProtoPart:
         key = _label_key(label)
@@ -243,7 +314,7 @@ class _Walker:
         st = XCAFDoc_ShapeTool
         if st.IsAssembly_s(label):
             self.model.is_assembly = True
-            name = _label_name(label) or "Assembly"
+            name = _path_part(_label_name(label) or "Assembly")
             here = f"{path}/{name}" if path else name
             comps = Sequence_TDF_Label()
             st.GetComponents_s(label, comps)
@@ -253,7 +324,7 @@ class _Walker:
             ref = TDF_Label()
             st.GetReferredShape_s(label, ref)
             new_loc = loc.Multiplied(st.GetLocation_s(label))
-            ref_name = _instance_name(_label_name(label), _label_name(ref))
+            ref_name = _path_part(_instance_name(_label_name(label), _label_name(ref)))
             if st.IsAssembly_s(ref):
                 self.model.is_assembly = True
                 here = f"{path}/{ref_name}" if path else ref_name
@@ -268,14 +339,20 @@ class _Walker:
                 self._add(proto, new_loc, inst_path, parent, sub)
         else:
             proto = self.proto(label)
-            inst_path = f"{path}/{proto.name}" if path else proto.name
+            leaf = _path_part(proto.name)
+            inst_path = f"{path}/{leaf}" if path else leaf
             self._add(proto, loc, inst_path, parent, sub)
 
     def _add(
         self, proto: ProtoPart, loc: TopLoc_Location, path: str, parent: str | None, sub: str | None
     ) -> None:
-        n = sum(1 for i in self.model.instances if i.path.rsplit(":", 1)[0] == path)
-        full = f"{path}:{n + 1}" if n else path
+        n = self.used.get(path, 0) + 1
+        full = path if n == 1 else f"{path}:{n}"
+        while full in self.emitted:  # a name that already ends in ":2" can take the number first
+            n += 1
+            full = f"{path}:{n}"
+        self.used[path] = n
+        self.emitted.add(full)
         self.model.instances.append(InstanceRec(proto.key, full, _matrix(loc), parent, sub))
 
 
@@ -284,6 +361,8 @@ def read_step(path: str | Path) -> StepModel:
     p = Path(path)
     if not p.is_file():
         raise StepReadError(f"file not found: {p}")
+    if p.stat().st_size == 0:
+        raise StepReadError("the file is empty")  # the command line puts the file name in front
     app = XCAFApp_Application.GetApplication_s()
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-CAF"))
     app.InitDocument(doc)
@@ -315,7 +394,20 @@ def read_step(path: str | Path) -> StepModel:
     if not model.instances:
         raise StepReadError(f"no shapes found in {p.name}")
     _drop_empty_prototypes(model, p.name)
-    model.dimensions = read_dimensions(doc.Main())
+    model.dimensions, unreadable = read_dimensions(doc.Main())
+    if unreadable:
+        model.warnings.append(f"{unreadable} dimension(s) in the file could not be read")
+    model.tolerances, model.datums, unreadable = read_tolerances(doc.Main())
+    if unreadable:
+        model.warnings.append(
+            f"{unreadable} geometric tolerance(s) or datum(s) in the file could not be read"
+        )
+    beyond = over_limit_warning(doc.Main())
+    if beyond:
+        model.warnings.append(beyond)
+    text_warning = non_utf8_warning(p)
+    if text_warning:
+        model.warnings.append(text_warning)
     return model
 
 

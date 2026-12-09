@@ -1,6 +1,6 @@
 # stepscribe-cad
 
-Give any LLM X-ray vision into your CAD model. `stepscribe` reads a STEP file and writes an **LLM context pack**: exact measurements, holes, patterns, standard parts, assembly relationships and labelled images, all computed deterministically and offline (no AI model, no network).
+Give any LLM X-ray vision into your CAD model. `stepscribe` reads a STEP file and writes an **LLM context pack**: measurements, holes, patterns, standard parts, assembly relationships and labelled images, all computed offline by fixed rules (no AI model, no network). The output is deterministic on the same platform and dependency versions; the last digits of some numbers, and a symmetry statement for a part close to the search tolerance, may differ across platforms ([docs/determinism.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/determinism.md)).
 
 **[Download the 72-second demo with sound](https://github.com/idris-botics/stepscribe-cad/raw/main/docs/media/stepscribe-demo.mp4)** (5 MB, MP4). No more screenshots and long explanations to get an AI to understand your model; the web page and the three Claude Code commands; made for beginner designers who want AI support.
 
@@ -52,8 +52,8 @@ stepscribe init-context                            # template for design intent 
 <!-- cli-defaults:start -->
 Defaults (generated from the command line, `python scripts/update_readme_defaults.py`):
 
-- `stepscribe export`: `--out` = `stepscribe_export`, `--small-budget-tokens` = `12000`, `--compact-budget-tokens` = `40000`, `--chat-max-images` = `4`, `--chat-max-mb` = `10.0`, `--images` = `basic`, `--image-max-side` = `1200`, `--up` = `+Z`, `--front` = `-Y`, `--mesh-max-triangles` = `5000`, `--jobs` = `1`, `--timeout-s` = `300`, `--precision` = `4`
-- `stepscribe pack`: `--out` = `out`, `--up` = `+Z`, `--front` = `-Y`, `--budget-tokens` = `40000`, `--images` = `basic`, `--image-max-side` = `1200`, `--motion-budget-s` = `120`, `--mesh-max-triangles` = `5000`, `--jobs` = `1`, `--timeout-s` = `300`, `--precision` = `4`
+- `stepscribe export`: `--out` = `stepscribe_export`, `--small-budget-tokens` = `12000`, `--compact-budget-tokens` = `40000`, `--chat-max-images` = `4`, `--chat-max-mb` = `10.0`, `--images` = `basic`, `--image-max-side` = `1200`, `--up` = `+Z`, `--front` = `-Y`, `--mesh-max-triangles` = `5000`, `--collision` = `single`, `--jobs` = `1`, `--timeout-s` = `300`, `--precision` = `4`
+- `stepscribe pack`: `--out` = `out`, `--up` = `+Z`, `--front` = `-Y`, `--budget-tokens` = `40000`, `--images` = `basic`, `--image-max-side` = `1200`, `--motion-budget-s` = `120`, `--mesh-max-triangles` = `5000`, `--collision` = `single`, `--jobs` = `1`, `--timeout-s` = `300`, `--precision` = `4`
 - `stepscribe analyze`: `--out` = `out`, `--jobs` = `1`, `--timeout-s` = `300`, `--precision` = `4`
 - `stepscribe ui`: `--port` = `8765`, `--max-upload-mb` = `500`, `--max-jobs` = `1`, `--session-idle-min` = `15.0`, `--cache-max-gb` = `2.0`, `--idle-exit-min` = `10.0`
 - `stepscribe mcp`: `--max-jobs` = `1`, `--cache-max-gb` = `2.0`
@@ -134,21 +134,25 @@ stepscribe mcp
 
 Tools: `start_analysis`, `get_job_status`, `export_pack` (for big assemblies that outlast a client's call timeout), `get_overview`, `get_part`, `list_holes`, `list_cutouts`, `get_relations`, `measure_distance`, `section`, `render_view`, `find_parts`, `get_shopping_list`, `diff`, `get_questions`, `submit_answer`. Pass the absolute path of a STEP file. Images come back as PNG content of at most 1200 px; results are cached by file hash.
 
-## What is in 2.0
+## What is in 2.x
 
 **The three layers.** Layer 1 *measures* (faces, holes, patterns, contacts), layer 2 *interprets* with fixed rules (shape classes, standard parts, joints, mechanisms; every "Likely:" statement carries a confidence and evidence IDs), and layer 3, judging the design, is done by your own AI outside this tool. Layers 1 and 2 run offline on your computer.
 
 **Several files as one design.** Give `stepscribe pack` several STEP files, a folder with `--combine`, or a `.zip`: you get one combined assembly and one pack. The web page takes several files or a zip too, and every MCP tool takes a zip, or a folder with `combine=true`. Each file keeps its own coordinates and nothing is moved; if the files do not seem to share a coordinate frame the pack says so at the top and hedges the sections that depend on it. Placement (`files:` with `offset_mm` and `rotation_deg`) is a command-line option (`--context`). Same-name files are renamed and reported. Details and the exact rules: [docs/multi_file.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/multi_file.md).
 
-**Robots: link meshes, URDF, validation.** For a model with revolute or prismatic joints the pack holds `robot.json` (link frames, joint axes and origins, a DH-style table, estimates of mass and inertia per link) and a draft `robot.urdf` in SI units with no invented limits. `--meshes` adds one visual and one collision STL per link. `stepscribe validate-robot` checks the files for consistency (layer 1 needs nothing extra; the optional extra `stepscribe-cad[robot]` adds a MuJoCo cross-check of the forward kinematics and a simulator-readiness check), and `stepscribe doctor --robot` says what is available. See [docs/robot_validation.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/robot_validation.md) and [docs/kinematics.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/kinematics.md).
+**Internal consistency checks.** `stepscribe verify <pack folder or report.json>` runs checks that find contradictions inside a finished result (repeated IDs, references to nothing, link masses that do not add up, an impossible inertia tensor, a URDF with two parents for a link, a confidence outside 0 to 1). It exits 1 when a check fails. A pass means no contradiction was found; it does not show that the result matches your CAD system.
+
+**Robots: link meshes, URDF, validation.** For a model with revolute or prismatic joints the pack holds `robot.json` (link frames, joint axes and origins, a DH-style table, estimates of mass and inertia per link) and a draft `robot.urdf` in SI units with no invented limits. `--meshes` adds one visual and one collision STL per link; `--collision decompose` (optional extra `stepscribe-cad[collision]`, slow) writes several convex collision pieces per link instead. `stepscribe validate-robot` checks the files for consistency (layer 1 needs nothing extra; the optional extra `stepscribe-cad[robot]` adds a MuJoCo cross-check of the forward kinematics and a simulator-readiness check), and `stepscribe doctor --robot` says what is available. See [docs/robot_validation.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/robot_validation.md) and [docs/kinematics.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/kinematics.md).
 
 **Images: three sets.** `--images basic` (the default on the command line), `standard` (adds a hole map, three views, weak spots, ...) or `full`. The web page uses `standard`. Images carry IDs only, never part names. More images take longer on big files. See [docs/images.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/images.md).
 
-**Data the STEP file carries.** Product descriptions, colours, materials, presentation layers and dimensions with tolerances that the file states are read and shown as "From the STEP file"; where a file states none of it, nothing is invented. See [docs/step_data.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/step_data.md).
+**Data the STEP file carries.** Product descriptions, colours, materials, presentation layers, dimensions with tolerances, geometric tolerances and datums that the file states are read and shown as "From the STEP file"; where a file states none of it, nothing is invented. See [docs/step_data.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/step_data.md).
 
 **Load estimates (estimates only).** For a robot with known joints the pack includes the principal inertia of each part, link and the whole assembly, and a *static holding torque* per joint: gravity only, at the pose of the file, with an optional payload. It is not dynamic and not a motor selection. Mass and inertia are estimated from CAD volume and the material or density named for each part; they are not measured values. See [docs/mass_distribution.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/mass_distribution.md).
 
 **Speed depends on free memory.** Parts are analysed by a pool of worker processes. The pool size is the smaller of what the CPU allows and what the free memory allows (60 % of the free memory divided by an estimate per worker), so the same model can run faster on a machine with more free memory and slower when other programs hold it. When memory is the limit the progress line says: "Using N of M possible part workers because free memory (X GiB now) is the limit; closing other programs frees memory and speeds this up." The result does not depend on the pool size. `stepscribe export --timings` writes the time of each stage. No fixed speed-up is promised.
+
+**New in 2.1.** A mass you measured can replace the estimate (`parts: <name>: mass_g` in `design_context.yaml`). A part whose density is a guess carries a range instead of one number. `stepscribe compare-robot` sets our mass and inertia estimates beside the `<inertial>` values of an existing URDF, as ratios. The manufacturing process can be declared (`process:` in `design_context.yaml`, or `--process`), and it is then the first interview question. Coaxial bores that alternate between a minor and a major diameter are read as one modelled thread, with the evidence. The CHANGELOG lists every change.
 
 ## What is in a pack
 
@@ -168,7 +172,7 @@ flowchart LR
     F --> G[Your LLM: questions, reviews]
 ```
 
-Layers 1 and 2 (measure, interpret) are pure Python on the OpenCASCADE kernel: deterministic, offline, explainable. Layer 3 (judging the design) is done by your own LLM, outside this tool.
+Layers 1 and 2 (measure, interpret) are pure Python on the OpenCASCADE kernel: deterministic on the same platform and dependency versions (last digits, and a symmetry statement near the search tolerance, may differ across platforms, see [docs/determinism.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/determinism.md)), offline, explainable. Layer 3 (judging the design) is done by your own LLM, outside this tool.
 
 ## Understanding layer (how the design works)
 
@@ -184,6 +188,7 @@ Beyond measuring, stepscribe forms rule-based hypotheses about a design (no mode
 stepscribe pack robot.step --check-motion          # adds 05_understanding.md and joint arrows on the images
 stepscribe kinematics robot.step                   # links, joints, mechanisms, Mermaid diagram
 stepscribe weak-spots robot.step --material alu    # the risk table
+stepscribe diff old.step new.step                  # what changed: parts, holes, positions, joints, weak spots
 stepscribe questions robot.step                    # lists questions, adds an answers: stub to design_context.yaml
 stepscribe questions robot.step --json             # the same as JSON, for scripts
 stepscribe answer robot.step --id QDC283C --value pla   # answer one question (also --skip, --not-sure, --undo)
@@ -249,7 +254,7 @@ Much of this code was written with AI assistance and then tested against generat
 
 ## Project docs
 
-- Guides: [multi-file](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/multi_file.md), [images](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/images.md), [kinematics](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/kinematics.md), [robot validation](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/robot_validation.md), [STEP-carried data](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/step_data.md), [mass and static load estimates](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/mass_distribution.md)
+- Guides: [multi-file](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/multi_file.md), [images](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/images.md), [kinematics](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/kinematics.md), [parts that are not in the file](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/components.md), [mating features](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/mating.md), [robot validation](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/robot_validation.md), [STEP-carried data](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/step_data.md), [mass and static load estimates](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/mass_distribution.md)
 - [CHANGELOG.md](https://github.com/idris-botics/stepscribe-cad/blob/main/CHANGELOG.md), [CONTRIBUTING.md](https://github.com/idris-botics/stepscribe-cad/blob/main/CONTRIBUTING.md), [docs/plugin_testing.md](https://github.com/idris-botics/stepscribe-cad/blob/main/docs/plugin_testing.md)
 - [examples/README.md](https://github.com/idris-botics/stepscribe-cad/blob/main/examples/README.md) (where to get open robot STEP files)
 

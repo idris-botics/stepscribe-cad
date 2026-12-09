@@ -23,6 +23,7 @@ from typing import Any
 
 import numpy as np
 
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Part, Report
 from stepscribe.understanding.mass_distribution import _placed, reliable_body
 from stepscribe.understanding.rigid_body import (
@@ -83,7 +84,9 @@ def body_range(report: Report, instance_ids: list[str]) -> dict[str, Any] | None
     placed = [(p, _placed(p, inst)) for p, inst in pairs]
     if any(isinstance(b, str) for _p, b in placed):
         return None
-    uncertain = sorted({p.id: p for p, _b in placed if factors(p)}.values(), key=lambda p: p.id)
+    uncertain = sorted(
+        {p.id: p for p, _b in placed if factors(p)}.values(), key=lambda p: id_key(p.id)
+    )
     if not uncertain:
         return None
     index = {p.id: k for k, p in enumerate(uncertain)}

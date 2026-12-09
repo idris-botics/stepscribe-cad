@@ -11,14 +11,22 @@ an unchanged file again does no geometry work.
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
+import inspect
 import json
+import os
 import re
 import shutil
+import threading
+import time
+import uuid
 import zipfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec
 
 from pydantic import BaseModel, Field
 
@@ -87,6 +95,9 @@ def export_key(
         h.update(cache.file_digest(context_file).encode())
     h.update(json.dumps(params, sort_keys=True).encode())
     h.update(f"{__version__}|{SCHEMA_VERSION}".encode())
+    h.update(
+        cache.knowledge_digest().encode()
+    )  # an edited knowledge table is never answered with an old export
     return h.hexdigest()
 
 
@@ -102,12 +113,13 @@ def cached_export(
     out_dir: str | Path,
     options: AnalyzeOptions | None = None,
     context_file: str | Path | None = None,
+    out_name: str | None = None,
     **params: Any,
 ) -> ExportResult | None:
     """The finished export for these inputs if one is on disk, else None (no geometry work)."""
     p = Path(path)
     opts = _with_context(options or AnalyzeOptions(), context_file)
-    folder = Path(out_dir) / f"{_safe(p.stem)}_stepscribe"
+    folder = Path(out_dir) / f"{_safe(out_name or p.stem)}_stepscribe"
     stamp = _read_stamp(folder)
     if not stamp or stamp.get("key") != export_key(p, opts, context_file, _params(params)):
         return None
@@ -123,6 +135,8 @@ def load_result(folder: str | Path) -> ExportResult | None:
 
 
 def _params(params: dict[str, Any]) -> dict[str, Any]:
+    from stepscribe.render.extra_images import is_extra_set
+
     keys = (
         "small_budget_tokens",
         "compact_budget_tokens",
@@ -146,7 +160,9 @@ def _params(params: dict[str, Any]) -> dict[str, Any]:
         out["meshes"] = int(params.get("mesh_max_triangles", DEFAULT_MAX_TRIANGLES))
         if params.get("mesh_visual_max_triangles") is not None:
             out["mesh_visual"] = int(params["mesh_visual_max_triangles"])
-    if params.get("image_set") in ("standard", "full"):  # same: only when not the default set
+        if params.get("mesh_collision", "single") != "single":
+            out["mesh_collision"] = params["mesh_collision"]
+    if is_extra_set(str(params.get("image_set") or "")):  # same: only when not the default set
         out["image_set"] = params["image_set"]
         out["image_max_side"] = int(params.get("image_max_side", 1200))
     return out
@@ -159,7 +175,129 @@ def _with_context(options: AnalyzeOptions, context_file: str | Path | None) -> A
     return opts
 
 
+# ------------------------------------------------------------------ one writer per export folder
+LOCK_WAIT_S = 300.0  # how long a second export waits for the first before giving up
+LOCK_STALE_S = (
+    config.DEFAULT_TIMEOUT_S + 60.0
+)  # a lock not refreshed for this long is left from a killed run
+LOCK_BEAT_S = 15.0  # how often a running export refreshes its lock, however long it runs
+PUBLISH_TRIES = (
+    20  # on Windows a virus scanner or indexer can hold a freshly written folder for a moment
+)
+PUBLISH_PAUSE_S = 0.1
+
+
+class ExportBusy(ValueError):
+    """Another export is writing to the same folder and did not finish in time."""
+
+
+@contextmanager
+def _folder_lock(root: Path, name: str) -> Iterator[None]:
+    """One export at a time per ``<name>_stepscribe`` folder, across processes.
+
+    A second export waits for the first, then finds its finished result and reuses it (the outcome of running
+    once). Two exports writing into one folder used to delete each other's files and fail with a PermissionError.
+    The holder refreshes the lock while it runs, so only a lock that stopped being refreshed (left by a killed run)
+    is taken over, and the holder removes the lock only if it is still its own.
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    lock = root / f".{name}_stepscribe.lock"
+    deadline = time.monotonic() + LOCK_WAIT_S
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > LOCK_STALE_S:
+                    lock.unlink(missing_ok=True)
+                    continue
+            except OSError:
+                continue  # it was released between the two calls
+            if time.monotonic() > deadline:
+                raise ExportBusy(
+                    f"another stepscribe export is already writing to {root / (name + '_stepscribe')}; wait for "
+                    f"it, or choose another --out (if none is running, delete {lock})"
+                ) from None
+            time.sleep(0.25)
+            continue
+        token = f"{os.getpid()} {uuid.uuid4().hex}"
+        os.write(fd, token.encode())
+        os.close(fd)
+        break
+    stop = threading.Event()
+
+    def beat() -> None:
+        while not stop.wait(LOCK_BEAT_S):
+            try:
+                os.utime(lock)
+            except OSError:
+                return
+
+    refresher = threading.Thread(target=beat, name="stepscribe-export-lock", daemon=True)
+    refresher.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        refresher.join(timeout=2.0)
+        try:
+            if lock.read_text(encoding="utf-8") == token:
+                lock.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def working_folder(root: Path, name: str) -> Path:
+    """Where ``<name>_stepscribe`` is built before it replaces the previous one. Short, for Windows path limits."""
+    return root / f".{hashlib.sha256(name.encode('utf-8')).hexdigest()[:8]}.partial"
+
+
+def _rename(source: Path, target: Path) -> None:
+    for attempt in range(PUBLISH_TRIES):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == PUBLISH_TRIES - 1:
+                raise
+            time.sleep(PUBLISH_PAUSE_S)
+
+
+def _publish(built: Path, final: Path, built_zip: Path | None) -> None:
+    """Put the finished folder (and zip) in place. If that fails, the previous export is put back."""
+    previous = built.parent / "previous"
+    if final.exists():
+        _rename(final, previous)
+    try:
+        _rename(built, final)
+    except OSError:
+        if previous.exists():
+            _rename(previous, final)
+        raise
+    if built_zip is not None:
+        _rename(built_zip, final.parent / built_zip.name)
+
+
+P = ParamSpec("P")
+
+
+def _one_writer(fn: Callable[P, ExportResult]) -> Callable[P, ExportResult]:
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> ExportResult:
+        bound = sig.bind(*args, **kwargs)
+        bound.apply_defaults()
+        a = bound.arguments
+        name = _safe(a.get("out_name") or Path(a["path"]).stem)
+        with _folder_lock(Path(a["out_dir"]), name):
+            return fn(*args, **kwargs)
+
+    return wrapper
+
+
 # ------------------------------------------------------------------ the export
+@_one_writer
 def export(
     path: str | Path,
     out_dir: str | Path = "stepscribe_export",
@@ -177,10 +315,17 @@ def export(
     meshes: bool = False,
     mesh_max_triangles: int = DEFAULT_MAX_TRIANGLES,
     mesh_visual_max_triangles: int | None = None,
+    mesh_collision: str = "single",
     image_set: str = "basic",
     image_max_side: int = 1200,
+    out_name: str | None = None,
+    use_cache: bool = True,
 ) -> ExportResult:
-    """Analyse *path* (unless the export is already on disk) and write the export folder."""
+    """Analyse *path* (unless the export is already on disk) and write the export folder.
+
+    *out_name* replaces the file name in the folder and file names (for inputs that share a name).
+    With *use_cache* False an export that is already on disk is not reused: it is made again.
+    """
     p = Path(path)
     params = _params(
         {
@@ -194,130 +339,144 @@ def export(
             "meshes": meshes,
             "mesh_max_triangles": mesh_max_triangles,
             "mesh_visual_max_triangles": mesh_visual_max_triangles,
+            "mesh_collision": mesh_collision,
             "image_set": image_set,
             "image_max_side": image_max_side,
         }
     )
     opts = _with_context(options or AnalyzeOptions(), context_file)
     root = Path(out_dir)
-    name = _safe(p.stem)
+    name = _safe(out_name or p.stem)
     folder = root / f"{name}_stepscribe"
     key = export_key(p, opts, context_file, params)
     stamp = _read_stamp(folder)
-    if stamp and stamp.get("key") == key:
+    if use_cache and stamp and stamp.get("key") == key:
         result = ExportResult(**stamp["result"])
         result.cached = True
         return result
     if folder.exists() and any(folder.iterdir()) and stamp is None:
         raise ValueError(f"{folder} exists and is not a stepscribe export; choose another --out")
-    if folder.exists():
-        shutil.rmtree(folder)
+    # Built beside the final folder and renamed into place when it is complete: an interrupted run leaves the previous
+    # export as it was, and no half-written folder that a later run would refuse to replace.
+    final = folder
+    working = working_folder(root, name)
+    shutil.rmtree(working, ignore_errors=True)  # left by a killed run; the lock is ours
+    folder = working / final.name
     folder.mkdir(parents=True)
+    try:
+        if timings.enabled():
+            timings.reset()
+        tracker = tracker or Tracker()
+        tracker.images_wanted = images
+        if analysis is None:
+            analysis = analyze_full(p, opts, tracker)
+        report = analysis.report
+        if not analysis.parts:
+            errors = "; ".join(str(e.get("error")) for e in report.errors)
+            raise ValueError(f"nothing could be analysed: {errors or 'no parts found'}")
+        tracker.stage("export", "writing the export")
+        with timings.stage("export.pack"):
+            build = write_pack_build(
+                analysis,
+                root,
+                compact_budget_tokens,
+                context_file,
+                images,
+                tracker,
+                folder=folder / "pack",
+                meshes=meshes,
+                mesh_max_triangles=mesh_max_triangles,
+                mesh_visual_max_triangles=mesh_visual_max_triangles,
+                mesh_collision=mesh_collision,
+                image_set=image_set,
+                image_max_side=image_max_side,
+            )
+        pack = build.folder
+        warnings: list[str] = []
+        no_ts = bool(report.meta.options.get("no_timestamp"))
 
-    if timings.enabled():
-        timings.reset()
-    tracker = tracker or Tracker()
-    tracker.images_wanted = images
-    if analysis is None:
-        analysis = analyze_full(p, opts, tracker)
-    report = analysis.report
-    if not analysis.parts:
-        errors = "; ".join(str(e.get("error")) for e in report.errors)
-        raise ValueError(f"nothing could be analysed: {errors or 'no parts found'}")
-    tracker.stage("export", "writing the export")
-    with timings.stage("export.pack"):
-        build = write_pack_build(
-            analysis,
-            root,
-            compact_budget_tokens,
-            context_file,
-            images,
-            tracker,
-            folder=folder / "pack",
-            meshes=meshes,
-            mesh_max_triangles=mesh_max_triangles,
-            mesh_visual_max_triangles=mesh_visual_max_triangles,
-            image_set=image_set,
-            image_max_side=image_max_side,
+        def put(rel: str, text: str) -> Path:
+            target = folder / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(clean(text), encoding="utf-8", newline="\n")
+            return target
+
+        img_rels: list[str] = []
+        if (pack / "images").is_dir():
+            shutil.copytree(pack / "images", folder / "images")
+            img_rels = _ordered_images(folder)
+        full_text = compose_full(build, report, name, img_rels, no_ts)
+        put(f"{name}_FULL.md", full_text)
+        if embed_images and img_rels:
+            put(f"{name}_FULL_embedded.md", _embed(full_text, folder))
+        compact = (pack / "context_pack.md").read_text(encoding="utf-8")
+        compact_note = (
+            f"> Compact version: budget {compact_budget_tokens} tokens, about "
+            f"{estimate_tokens(compact)} used. Parts that did not fit have a short paragraph here and "
+            f"full text in `{name}_FULL.md`.\n\n"
         )
-    pack = build.folder
-    warnings: list[str] = []
-    no_ts = bool(report.meta.options.get("no_timestamp"))
+        put(f"{name}_COMPACT.md", compact_note + compact)
+        small = compose_small(
+            report, build.sections, name, build.up, build.front, small_budget_tokens
+        )
+        put(f"{name}_SMALL.md", small)
 
-    def put(rel: str, text: str) -> Path:
-        target = folder / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(clean(text), encoding="utf-8", newline="\n")
-        return target
+        (folder / "data").mkdir(exist_ok=True)
+        shutil.copyfile(pack / "data" / "report.json", folder / "data" / "report.json")
+        if (pack / "data" / "bom.csv").is_file():
+            shutil.copyfile(pack / "data" / "bom.csv", folder / "data" / "bom.csv")
+        put("data/report.schema.json", json.dumps(json_schema(), indent=2, sort_keys=True))
+        if context_file and Path(context_file).is_file():
+            shutil.copyfile(context_file, folder / "data" / "design_context.yaml")
 
-    img_rels: list[str] = []
-    if (pack / "images").is_dir():
-        shutil.copytree(pack / "images", folder / "images")
-        img_rels = _ordered_images(folder)
-    full_text = compose_full(build, report, name, img_rels, no_ts)
-    put(f"{name}_FULL.md", full_text)
-    if embed_images and img_rels:
-        put(f"{name}_FULL_embedded.md", _embed(full_text, folder))
-    compact = (pack / "context_pack.md").read_text(encoding="utf-8")
-    compact_note = (
-        f"> Compact version: budget {compact_budget_tokens} tokens, about "
-        f"{estimate_tokens(compact)} used. Parts that did not fit have a short paragraph here and "
-        f"full text in `{name}_FULL.md`.\n\n"
-    )
-    put(f"{name}_COMPACT.md", compact_note + compact)
-    small = compose_small(report, build.sections, name, build.up, build.front, small_budget_tokens)
-    put(f"{name}_SMALL.md", small)
-
-    (folder / "data").mkdir(exist_ok=True)
-    shutil.copyfile(pack / "data" / "report.json", folder / "data" / "report.json")
-    put("data/report.schema.json", json.dumps(json_schema(), indent=2, sort_keys=True))
-    if context_file and Path(context_file).is_file():
-        shutil.copyfile(context_file, folder / "data" / "design_context.yaml")
-
-    if timings.enabled():
-        timings.write(folder / "data" / "timings.json")
-    bundle, dropped = _chat_bundle(folder, name, img_rels, report, chat_max_images, chat_max_mb)
-    files = _list_files(folder, name, bundle, dropped)
-    manifest_md = _manifest_md(name, files, dropped, small_budget_tokens, compact_budget_tokens)
-    put("MANIFEST.md", manifest_md)
-    put(
-        "manifest.json",
-        json.dumps(
-            {"name": name, "files": [f.model_dump() for f in files], "dropped_images": dropped},
-            indent=2,
-        ),
-    )
-    zip_path = _zip(folder) if make_zip else None
-    tokens = {f.path: f.tokens for f in files if f.tokens is not None and f.path.endswith(".md")}
-    result = ExportResult(
-        name=name,
-        folder=str(folder),
-        full=str(folder / f"{name}_FULL.md"),
-        compact=str(folder / f"{name}_COMPACT.md"),
-        small=str(folder / f"{name}_SMALL.md"),
-        manifest=str(folder / "MANIFEST.md"),
-        manifest_json=str(folder / "manifest.json"),
-        zip=str(zip_path) if zip_path else None,
-        chat_bundle=[str(folder / "chat_bundle" / b) for b in bundle],
-        dropped_images=dropped,
-        files=files,
-        tokens=tokens,
-        warnings=warnings + list(report.warnings),
-    )
-    (folder / STAMP).write_text(
-        json.dumps(
-            {
-                "key": key,
-                "file_sha256": cache.file_digest(p),
-                "tool_version": __version__,
-                "schema_version": SCHEMA_VERSION,
-                "result": result.model_dump(),
-            },
-            indent=1,
-        ),
-        encoding="utf-8",
-    )
-    # the zip is built from the folder, so the stamp is left out of it (see _zip)
+        if timings.enabled():
+            timings.write(folder / "data" / "timings.json")
+        bundle, dropped = _chat_bundle(folder, name, img_rels, report, chat_max_images, chat_max_mb)
+        files = _list_files(folder, name, bundle, dropped)
+        manifest_md = _manifest_md(name, files, dropped, small_budget_tokens, compact_budget_tokens)
+        put("MANIFEST.md", manifest_md)
+        put(
+            "manifest.json",
+            json.dumps(
+                {"name": name, "files": [f.model_dump() for f in files], "dropped_images": dropped},
+                indent=2,
+            ),
+        )
+        zip_path = _zip(folder) if make_zip else None
+        tokens = {
+            f.path: f.tokens for f in files if f.tokens is not None and f.path.endswith(".md")
+        }
+        result = ExportResult(
+            name=name,
+            folder=str(final),
+            full=str(final / f"{name}_FULL.md"),
+            compact=str(final / f"{name}_COMPACT.md"),
+            small=str(final / f"{name}_SMALL.md"),
+            manifest=str(final / "MANIFEST.md"),
+            manifest_json=str(final / "manifest.json"),
+            zip=str(root / zip_path.name) if zip_path else None,
+            chat_bundle=[str(final / "chat_bundle" / b) for b in bundle],
+            dropped_images=dropped,
+            files=files,
+            tokens=tokens,
+            warnings=warnings + list(report.warnings),
+        )
+        (folder / STAMP).write_text(
+            json.dumps(
+                {
+                    "key": key,
+                    "file_sha256": cache.file_digest(p),
+                    "tool_version": __version__,
+                    "schema_version": SCHEMA_VERSION,
+                    "result": result.model_dump(),
+                },
+                indent=1,
+            ),
+            encoding="utf-8",
+        )
+        _publish(folder, final, zip_path)
+    finally:
+        shutil.rmtree(working, ignore_errors=True)
     tracker.finish("export written")
     return result
 
@@ -431,6 +590,7 @@ _PURPOSE = {
     "manifest.json": "This list, machine readable.",
     "report.json": "The complete measured report (all numbers).",
     "report.schema.json": "JSON Schema of report.json.",
+    "bom.csv": "The bill of materials, one row per part, for a spreadsheet.",
     "design_context.yaml": "The designer's intent and answers.",
 }
 

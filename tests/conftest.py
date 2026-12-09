@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from functools import cache
 from pathlib import Path
 
 import pytest
+from hypothesis import HealthCheck, settings
 
 ROOT = Path(__file__).parent
 sys.path.insert(0, str(ROOT / "fixtures"))
@@ -27,6 +29,25 @@ from stepscribe.analysis import AnalyzeOptions  # noqa: E402
 from stepscribe.api import Analysis, analyze_full  # noqa: E402
 
 GOLDEN_DIR = ROOT / "golden"
+
+# Property tests (D8): every example builds and analyses a STEP file, so the budget is small and there is no deadline.
+# In CI the examples are derandomized: the same run every time, so a red build is never a lucky draw.
+# A random run for a nightly search: ``pytest --hypothesis-profile=search``. It says derandomize=False itself, because where
+# ``CI`` is set Hypothesis derandomizes by default, and a profile that leaves it unsaid would repeat the same examples.
+_QUIET = [HealthCheck.too_slow, HealthCheck.function_scoped_fixture]
+settings.register_profile("default", max_examples=6, deadline=None, suppress_health_check=_QUIET)
+settings.register_profile(
+    "ci", parent=settings.get_profile("default"), derandomize=True, print_blob=True
+)
+settings.register_profile(
+    "search",
+    max_examples=60,
+    deadline=None,
+    suppress_health_check=_QUIET,
+    print_blob=True,
+    derandomize=False,
+)
+settings.load_profile("ci" if os.environ.get("CI") else "default")
 
 
 def _slow_ids() -> set[str]:
@@ -101,6 +122,9 @@ def golden(request: pytest.FixtureRequest):  # type: ignore[no-untyped-def]
     return check
 
 
+VTK_ONLY = (
+    "test_render_window_reuse.py"  # about VTK's windows: the software renderer cannot stand in
+)
 RENDER_FILES = {
     "test_image_contacts.py",
     "test_image_counterbore_flat.py",
@@ -119,6 +143,7 @@ RENDER_FILES = {
     "test_no_clipping.py",
     "test_export.py",
     "test_understanding_pack.py",
+    "test_mcp_stdio_drawing.py",
 }
 RENDER_TESTS = {
     "test_image_tools_return_small_pngs_and_panel_text",
@@ -127,21 +152,39 @@ RENDER_TESTS = {
     "test_the_image_set_decides_which_images_the_page_lists[basic-False]",
     "test_the_image_set_decides_which_images_the_page_lists[standard-True]",
     "test_interview_over_http",
+    # the detail, inside, section-sheet and include-group tests that draw a picture (the other tests of those files are text)
+    "test_detail_view_scale_is_fixed_by_the_feature",
+    "test_detail_view_marks_scale_and_dimensions",
+    "test_detail_views_are_capped_and_listed",
+    "test_detail_view_is_deterministic",
+    "test_only_the_chosen_groups_are_written",
+    "test_dimensions_gives_the_drawing_and_the_text",
+    "test_an_opened_picture_of_two_stacked_plates",
+    "test_the_below_sheet_is_made_for_a_part",
+    "test_the_cut_sheet_is_drawn_and_captioned",
+    # tests/test_render_window_reuse.py (its platform test needs no drawing; these four need VTK itself)
+    "test_one_window_draws_what_a_window_per_drawing_draws",
+    "test_an_earlier_picture_is_not_changed_by_a_later_drawing",
+    "test_a_failed_drawing_does_not_leave_its_window_in_use",
+    "test_drawing_many_pictures_does_not_keep_their_memory",
 }
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Mark the slowest tests `slow` (``pytest -m "not slow"`` is the fast local run); skip the
-    image tests on machines where off-screen OpenGL does not work (bare CI VMs)."""
-    from stepscribe.render.raster import rendering_available
+    image tests where nothing can draw, and the tests of VTK itself where VTK cannot (bare CI VMs)."""
+    from stepscribe.render.raster import rendering_available, vtk_available
 
     slow = _slow_ids()
     for item in items:
         if item.nodeid in slow:
             item.add_marker(pytest.mark.slow)
-    if rendering_available():
+    drawing, vtk = rendering_available(), vtk_available()
+    if drawing and vtk:
         return
     skip = pytest.mark.skip(reason="off-screen rendering is not available on this machine")
     for item in items:
-        if Path(str(item.fspath)).name in RENDER_FILES or item.name in RENDER_TESTS:
+        name = Path(str(item.fspath)).name
+        listed = name in RENDER_FILES or item.name in RENDER_TESTS
+        if listed and (not drawing or name == VTK_ONLY):
             item.add_marker(skip)

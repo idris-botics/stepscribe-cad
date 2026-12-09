@@ -209,3 +209,177 @@ def test_large_media_never_ends_up_in_the_sdist(tmp_path: Path) -> None:
     assert not any(n.endswith("demo.mp4") or n.endswith("shot.png") for n in names)
     assert any(n.endswith("docs/guide.md") for n in names)
     assert sdist.stat().st_size < 1024 * 1024
+
+
+def _release_script():  # type: ignore[no-untyped-def]
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "check_release_for_tests", ROOT / "scripts" / "check_release.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_sdist_holds_only_allowed_top_level_entries(tmp_path: Path) -> None:
+    """Private notes that are hidden from git by .git/info/exclude (not by .gitignore) must not ship.
+
+    F004: a sdist built on a developer machine carried `_local/`, the `*_PROMPT.md` files, build
+    reports and the review folder, because the build backend reads only .gitignore.
+    """
+    pytest.importorskip("build")
+    import shutil
+    import tarfile
+
+    allowed = _release_script().SDIST_TOP_LEVEL
+    proj = tmp_path / "proj"
+    for folder in ("stepscribe", "schema", "scripts", "_local/backup", "IMPROVEMENT_PLAN"):
+        (proj / folder).mkdir(parents=True)
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copy(ROOT / name, proj / name)
+    (proj / "stepscribe" / "__init__.py").write_text('__version__ = "0.0.1"\n', encoding="utf-8")
+    (proj / "schema" / "report.schema.json").write_text("{}\n", encoding="utf-8")
+    (proj / "scripts" / "tool.py").write_text("x = 1\n", encoding="utf-8")
+    decoys = [
+        "_local/backup/part.step",
+        "IMPROVEMENT_PLAN/notes.md",
+        "COPILOT_PROMPT.md",
+        "BUILD_REPORT.md",
+        "BUILD_GUIDE.md",
+        "TOMORROW_CHECKLIST.md",
+        "stepscribe logo.png",
+    ]
+    for rel in decoys:
+        (proj / rel).write_text("private\n", encoding="utf-8")
+    run_build("--sdist", "--outdir", str(tmp_path / "out"), cwd=proj)
+    sdist = next((tmp_path / "out").glob("*.tar.gz"))
+    with tarfile.open(sdist) as tf:
+        names = tf.getnames()
+    tops = {n.split("/")[1] for n in names if "/" in n}
+    assert tops <= set(allowed), f"entries outside the allow-list: {sorted(tops - set(allowed))}"
+    assert any(n.endswith("schema/report.schema.json") for n in names)
+    assert not any(n.endswith(("part.step", "notes.md", "_PROMPT.md")) for n in names)
+
+
+def test_release_check_rejects_a_sdist_with_private_entries(tmp_path: Path) -> None:
+    import io
+    import tarfile
+
+    problems_for = _release_script().sdist_problems
+    bad = tmp_path / "stepscribe_cad-9.9.9.tar.gz"
+    with tarfile.open(bad, "w:gz") as tf:
+        for name in ("stepscribe_cad-9.9.9/LICENSE", "stepscribe_cad-9.9.9/_local/a.step"):
+            info = tarfile.TarInfo(name)
+            info.size = 3
+            tf.addfile(info, io.BytesIO(b"abc"))
+    problems = problems_for(bad)
+    assert any("outside the allow-list" in p and "_local" in p for p in problems), problems
+
+    good = tmp_path / "stepscribe_cad-9.9.8.tar.gz"
+    with tarfile.open(good, "w:gz") as tf:
+        for name in ("stepscribe_cad-9.9.8/LICENSE", "stepscribe_cad-9.9.8/stepscribe/cli.py"):
+            info = tarfile.TarInfo(name)
+            info.size = 3
+            tf.addfile(info, io.BytesIO(b"abc"))
+    assert problems_for(good) == []
+
+
+def test_release_check_rejects_an_oversized_sdist(tmp_path: Path) -> None:
+    import os
+    import tarfile
+
+    problems_for = _release_script().sdist_problems
+    big = tmp_path / "stepscribe_cad-9.9.9.tar.gz"
+    payload = tmp_path / "blob"
+    payload.write_bytes(os.urandom(21 * 1024 * 1024))
+    with tarfile.open(big, "w:gz") as tf:
+        tf.add(payload, arcname="stepscribe_cad-9.9.9/LICENSE")
+    assert any("MB" in p and "limit" in p for p in problems_for(big))
+
+
+# ------------------------------------------------------------------------------ T019: help keeps the extras
+def test_help_keeps_the_extras() -> None:
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    out = CliRunner().invoke(app, ["mcp", "--help"])
+    assert out.exit_code == 0
+    assert "stepscribe-cad[mcp]" in " ".join(out.output.split())
+    assert "analysis tools only read your files" in " ".join(out.output.split())
+
+
+def test_every_bracketed_word_of_every_command_doc_reaches_the_help() -> None:
+    """Rich reads [word] as markup and drops it; a command that names an extra must still show it."""
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    runner = CliRunner()
+    checked = 0
+    for info in app.registered_commands:
+        doc = info.callback.__doc__ or ""  # type: ignore[union-attr]
+        words = re.findall(r"\[(\w+)\]", doc)
+        name = info.name or info.callback.__name__.replace("_", "-")  # type: ignore[union-attr]
+        res = runner.invoke(app, [name, "--help"])
+        assert res.exit_code == 0, (name, res.output)
+        flat = " ".join(res.output.split())
+        for word in words:
+            assert f"[{word}]" in flat, (name, word)
+            checked += 1
+    assert checked >= 1  # the mcp command at least
+
+
+# ------------------------------------------------------------------------------ T029: the summary table and the empty file
+def _pack(step_files, name: str, tmp_path, *extra: str):  # type: ignore[no-untyped-def]
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    return CliRunner().invoke(
+        app,
+        [
+            "pack",
+            str(step_files[name]),
+            "-o",
+            str(tmp_path),
+            "--no-images",
+            "--no-timestamp",
+            *extra,
+        ],
+        env={"COLUMNS": "200"},  # wide enough for every column name
+    )
+
+
+def test_summary_table_names_both_joint_counts(step_files, tmp_path, analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.batch import _moving_joints
+
+    res = _pack(step_files, "two_link_arm", tmp_path)
+    assert res.exit_code == 0, res.output
+    flat = " ".join(res.output.split())
+    assert "fastener" in flat and "moving" in flat  # the two counts have their own columns
+    assert (
+        _moving_joints(analyses("two_link_arm").report) > 0
+    )  # and the second one is not 0 for an arm
+    assert _moving_joints(analyses("cube_10").report) == 0  # a single part has none
+
+
+def test_no_material_hint(step_files, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    res = _pack(step_files, "cube_10", tmp_path)
+    assert "mass unknown: pass --material" in " ".join(res.output.split())
+    with_material = _pack(step_files, "cube_10", tmp_path / "m", "--material", "alu")
+    assert "mass unknown" not in with_material.output
+
+
+def test_empty_file_message(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    empty = tmp_path / "empty.step"
+    empty.write_bytes(b"")
+    res = CliRunner().invoke(app, ["analyze", str(empty), "-o", str(tmp_path / "out")])
+    assert res.exit_code == 1
+    assert "empty.step: the file is empty" in " ".join(res.output.split())

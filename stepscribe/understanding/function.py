@@ -10,7 +10,7 @@ A role supported only by the part's name is capped, and close top-two roles are 
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -28,6 +28,7 @@ from stepscribe.models.schema import (
     SubassemblyRole,
     WeakSpot,
 )
+from stepscribe.semantics.names import hint_name
 from stepscribe.understanding.arm_check import (
     Headline,
     arm_headline,
@@ -66,6 +67,8 @@ class Scorer:
 
     scores: dict[str, float] = field(default_factory=lambda: defaultdict(float))
     evidence: dict[str, list[Evidence]] = field(default_factory=lambda: defaultdict(list))
+    # roles that only the instance's own name suggests (the part's name does not): not said of a shared part
+    instance_name_roles: set[str] = field(default_factory=set)
 
     def add(self, roles: dict[str, float], code: str, refs: list[str], text: str) -> None:
         """Add evidence; the same code for the same role counts once (its refs are merged)."""
@@ -173,7 +176,7 @@ def part_score(part: Part, scorer: Scorer, c: dict) -> None:  # type: ignore[typ
         if kind in c["hardware"] and "in the name" in part.hardware_guess:
             # recognised from the name alone: the same low, labelled evidence as any other name hit
             blocked = kind in c["holder_blocks"] and name_hits(
-                [part.name], {"holder": c["holder_words"]}
+                [hint_name(part.name, part.source_file)], {"holder": c["holder_words"]}
             )
             if not blocked:
                 scorer.add(
@@ -408,8 +411,15 @@ def score_instances(
                     f"a toothed wheel of {m.id}: {m.description}",
                 )
     _position_evidence(ctx, scorers, c, asm.up_axis)
-    names = {i.id: [i.name, i.ap.part.name] for i in ctx.insts}
+    names = {
+        i.id: [
+            hint_name(i.name, i.ap.part.source_file),
+            hint_name(i.ap.part.name, i.ap.part.source_file),
+        ]
+        for i in ctx.insts
+    }
     for iid, nm in names.items():
+        from_the_part = name_role_hits([nm[1]], c)  # what the part's own name says
         for role, word in name_role_hits(nm, c).items():
             scorers[iid].add(
                 {role: c["name_weight"]},
@@ -417,6 +427,8 @@ def score_instances(
                 [iid],
                 f"from the name: '{nm[0]}' contains '{word}'",
             )
+            if role not in from_the_part:
+                scorers[iid].instance_name_roles.add(role)
     return scorers
 
 
@@ -490,14 +502,24 @@ def assign_roles(
     scorers = score_instances(analysis, model, ctx)
     _neighbours_of_confirmed(scorers, ctx, confirmed or {})
     best: dict[str, dict[str, tuple[float, list[Evidence]]]] = defaultdict(dict)
+    uses = Counter(i.part_id for i in ctx.insts)
+    parts_by_id = {ap.part.id: ap.part for ap in analysis.parts}
     for inst in ctx.insts:
         s = scorers[inst.id]
+        shared = uses[inst.part_id] > 1 or parts_by_id[inst.part_id].hardware_guess is not None
         for role, score in s.scores.items():
+            if (
+                shared
+                and role in s.instance_name_roles
+                and all(e.code.startswith("name:") for e in s.evidence[role])
+            ):
+                continue  # one instance's own name is no reason to give the role to a part used elsewhere too
             cur = best[inst.part_id].get(role)
             if cur is None or score > cur[0]:
                 best[inst.part_id][role] = (score, s.evidence[role])
     models = ml_models if ml_models is not None else load_role_models()  # none unless switched on
     ml_weight = float(c.get("ml", {}).get("weight", 0.8))
+    ml_failed: list[str] = []
     for ap in analysis.parts:
         if ap.part.understanding is None:
             continue
@@ -505,11 +527,15 @@ def assign_roles(
         for role, (score, ev) in best.get(ap.part.id, {}).items():
             merged.scores[role] = score
             merged.evidence[role] = ev
-        for role, (name, w) in role_scores(ap.part, models, ml_weight).items():
+        for role, (name, w) in role_scores(ap.part, models, ml_weight, ml_failed).items():
             merged.add(
                 {role: w}, f"ml:{name}", [ap.part.id], f"the learned model '{name}' suggests it"
             )
         ap.part.understanding.roles = _top(merged, c)
+    for name in ml_failed:
+        note = f"learned role model '{name}' raised an error and was left out where it did"
+        if note not in analysis.report.warnings:
+            analysis.report.warnings.append(note)
 
 
 def _neighbours_of_confirmed(
@@ -543,7 +569,7 @@ def assign_single_part_roles(analysis: Analysis) -> None:
             continue
         s = Scorer()
         part_score(ap.part, s, c)
-        for role, word in name_role_hits([ap.part.name], c).items():
+        for role, word in name_role_hits([hint_name(ap.part.name, ap.part.source_file)], c).items():
             s.add(
                 {role: c["name_weight"]},
                 f"name:{word}",

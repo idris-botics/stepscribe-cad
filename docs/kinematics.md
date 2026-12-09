@@ -109,6 +109,28 @@ once, with the evidence "Confirmed by designer: flipped"; the DH-style numbers f
 arrow. An answer that cannot be read (an unknown joint, a word other than ccw/cw/+/-, an empty
 answer) is refused with a message that shows the expected format, and nothing is recorded.
 
+### Parts that are one piece: `joined:`
+
+A part that rests on another with no fastener makes the tool ask whether it is glued, clamped or
+missing fasteners. If you already know, say so in `design_context.yaml`:
+
+```yaml
+joined:
+  - [PRT001, PRT002]
+  - between: [PRT003, Base]
+    how: "bonded with epoxy"
+```
+
+A side is a part ID, an instance ID, an exact part or instance name. Each pair becomes one rigid
+link (the lower link ID is kept and its description says "joined with ... by the designer"), the
+"rests on ... with no fasteners" question for the pair is not asked, and the design summary says
+"Designer: PRT001 and PRT002 are one rigid piece". If the tool had found a joint between the two,
+the joint is removed and a warning says so. A name that matches nothing, or a part that sits in
+several links, is a warning and nothing is merged. This needs an assembly. The `features:` section (a note for a
+feature, by ID or by `kind@x,y,z` within 0.1 mm, for example `PRT001: {PK001: "pocket for the board"}`)
+is printed beside the feature in the part file as "Stated by the designer"; a target that matches
+nothing is a warning and is listed on the design-context page.
+
 ## 7. Joint origins
 
 Each joint origin lies on its axis line. The first joint keeps the point found from the geometry
@@ -124,6 +146,15 @@ draft `robot.urdf`: link frames (parallel to the file's axes, joints at zero in 
 joint axes and origins, a DH-style table, and per-link mass, centre of mass and inertia from CAD
 volume and a density. All of it is marked as a draft needing human verification:
 
+- `05_understanding.md` identifies the ground link as the fixed base, groups the rigidly connected
+  part instances under their link IDs, and states which child link moves relative to each joint's
+  parent. Its joint table labels designer-provided ranges as limits, collision-check sweeps as
+  estimates (not mechanical limits), and missing limits as unknown;
+- a joint that closes a loop (a four-bar linkage, for example) is marked in `robot.json` (`closes_loop`, and a
+  `loop_closures` list) and left out of `robot.urdf`, since a URDF is one tree; the URDF header and the warnings name
+  it ("add it in your simulator as a constraint"). `robot.json` still lists every joint. A joint inside a closed loop
+  has no static holding value ("not computed: the joint is part of a closed loop"), because the load in a loop depends
+  on the forces the loop carries;
 - masses are estimates, and absent when no material is set (pass `--material`);
 - masses of models that are hollow or simplified outer skins are not reliable; bodies with complex or
   free-form geometry (section 9) are listed in the warnings;

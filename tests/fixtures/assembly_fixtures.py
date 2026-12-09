@@ -31,8 +31,16 @@ def _set_name(label: TDF_Label, name: str) -> None:
     TDataStd_Name.Set_s(label, TCollection_ExtendedString(name))
 
 
-def write_assembly(path: Path, protos: dict[str, Shape], root: Node) -> Path:
-    """Write a STEP assembly: *protos* are shared prototypes, *root* the instance tree."""
+def write_assembly(
+    path: Path,
+    protos: dict[str, Shape],
+    root: Node,
+    proto_names: dict[str, str] | None = None,
+) -> Path:
+    """Write a STEP assembly: *protos* are shared prototypes, *root* the instance tree.
+
+    *proto_names* maps a prototype key to the name written in the file, so two prototypes can share a name.
+    """
     app = XCAFApp_Application.GetApplication_s()
     doc = TDocStd_Document(TCollection_ExtendedString("MDTV-CAF"))
     app.InitDocument(doc)
@@ -40,7 +48,7 @@ def write_assembly(path: Path, protos: dict[str, Shape], root: Node) -> Path:
     proto_labels: dict[str, TDF_Label] = {}
     for name, shape in protos.items():
         label = tool.AddShape(shape.wrapped, False)
-        _set_name(label, name)
+        _set_name(label, (proto_names or {}).get(name, name))
         proto_labels[name] = label
 
     def build(node: Node) -> TDF_Label:
@@ -62,6 +70,14 @@ def write_assembly(path: Path, protos: dict[str, Shape], root: Node) -> Path:
     return path
 
 
+def placed(root: Node, place: Location | None) -> Node:
+    """The same tree with every direct child moved by *place* (a rigid motion of the whole assembly)."""
+    if place is None:
+        return root
+    kids = [Node(c.name, c.proto, place * c.loc, c.children) for c in root.children]
+    return Node(root.name, root.proto, root.loc, kids)
+
+
 def _plate(with_holes: bool = True) -> Shape:
     p = Box(60, 60, 5)
     if with_holes:
@@ -71,7 +87,7 @@ def _plate(with_holes: bool = True) -> Shape:
     return p
 
 
-def two_plates_assembly(out: Path = FIXTURE_DIR) -> Path:
+def two_plates_assembly(out: Path = FIXTURE_DIR, place: Location | None = None) -> Path:
     """One 'Plate' prototype used twice: BasePlate, and TopPlate resting on it (grip 10, 4 joints)."""
     root = Node(
         "TwoPlates",
@@ -80,7 +96,9 @@ def two_plates_assembly(out: Path = FIXTURE_DIR) -> Path:
             Node("TopPlate", "Plate", Location((0, 0, 5))),
         ],
     )
-    return write_assembly(out / "two_plates_assembly.step", {"Plate": _plate()}, root)
+    return write_assembly(
+        out / "two_plates_assembly.step", {"Plate": _plate()}, placed(root, place)
+    )
 
 
 def plates_with_clip_assembly(out: Path = FIXTURE_DIR) -> Path:
@@ -250,7 +268,7 @@ def shaft_in_bearing_assembly(out: Path = FIXTURE_DIR) -> Path:
     )
 
 
-def nested_assembly(out: Path = FIXTURE_DIR) -> Path:
+def nested_assembly(out: Path = FIXTURE_DIR, place: Location | None = None) -> Path:
     """Robot > Arm > Gripper > Finger x2, with translated and rotated levels."""
     finger = Box(10, 4, 20)
     base = Box(40, 40, 10)
@@ -264,7 +282,57 @@ def nested_assembly(out: Path = FIXTURE_DIR) -> Path:
     )
     arm = Node("Arm", loc=Pos(100, 0, 0) * Rot(0, 0, 90), children=[inner])
     root = Node("Robot", children=[Node("Base", "Base", Location()), arm])
-    return write_assembly(out / "nested_assembly.step", {"Finger": finger, "Base": base}, root)
+    return write_assembly(
+        out / "nested_assembly.step", {"Finger": finger, "Base": base}, placed(root, place)
+    )
+
+
+def _groove_base() -> Shape:
+    """A 40 x 30 x 10 base (z from -5 to 5) with a 0.5 wide, 20 long, 1 deep groove in the top face."""
+    return Box(40, 30, 10) - Pos(0, 0, 4.5) * Box(0.5, 20, 1.0001)
+
+
+def _ribbed_cover() -> Shape:
+    """A 40 x 30 x 3 cover sitting on the base (z from 5 to 8) with a 0.4 wide, 20 long, 1 high rib below it."""
+    return Pos(0, 0, 6.5) * Box(40, 30, 3) + Pos(0, 0, 4.5) * Box(0.4, 20, 1.0)
+
+
+def groove_rib_assembly(out: Path = FIXTURE_DIR) -> Path:
+    """Base with a 0.5 mm groove and a cover whose 0.4 mm rib is in it: 0.10 mm in all, 0.05 each side."""
+    root = Node(
+        "GrooveRib",
+        children=[Node("Base", "Base", Location()), Node("Cover", "Cover", Location())],
+    )
+    return write_assembly(
+        out / "groove_rib_assembly.step", {"Base": _groove_base(), "Cover": _ribbed_cover()}, root
+    )
+
+
+def groove_rib_far_assembly(out: Path = FIXTURE_DIR) -> Path:
+    """The same two parts with the cover lifted 5 mm: nothing faces anything."""
+    root = Node(
+        "GrooveRibFar",
+        children=[
+            Node("Base", "Base", Location()),
+            Node("Cover", "Cover", Pos(0, 0, 5)),
+        ],
+    )
+    return write_assembly(
+        out / "groove_rib_far_assembly.step",
+        {"Base": _groove_base(), "Cover": _ribbed_cover()},
+        root,
+    )
+
+
+def pin_in_hole_assembly(out: Path = FIXTURE_DIR) -> Path:
+    """A 4.00 mm through hole in a block and a 3.98 mm pin in it: diametral clearance 0.02."""
+    block = Box(30, 30, 10) - Cylinder(2.0, 12)
+    pin = Cylinder(1.99, 20)
+    root = Node(
+        "PinHole",
+        children=[Node("Block", "Block", Location()), Node("Pin", "Pin", Location())],
+    )
+    return write_assembly(out / "pin_in_hole_assembly.step", {"Block": block, "Pin": pin}, root)
 
 
 def generate_assemblies(out: Path = FIXTURE_DIR) -> dict[str, Path]:
@@ -282,6 +350,9 @@ def generate_assemblies(out: Path = FIXTURE_DIR) -> dict[str, Path]:
         pilot_thin_assembly,
         shaft_in_bearing_assembly,
         nested_assembly,
+        groove_rib_assembly,
+        groove_rib_far_assembly,
+        pin_in_hole_assembly,
     )
     from robot_fixtures import (
         arm_6_axis,

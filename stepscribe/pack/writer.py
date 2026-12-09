@@ -19,10 +19,12 @@ from stepscribe.describe.budget import PackSections, compose_budgeted, rank_part
 from stepscribe.describe.part_describer import level1, level1_short, level2_context
 from stepscribe.io.multi import FILE_NOTE_MARKERS
 from stepscribe.io.report_writer import write_report
+from stepscribe.io.step_text import NON_UTF8_WARNING
 from stepscribe.models.schema import Part, Report
 from stepscribe.pack.design_context import context_text, load_context
 from stepscribe.pack.meshes import DEFAULT_MAX_TRIANGLES, write_link_meshes
 from stepscribe.progress import Tracker
+from stepscribe.understanding.answers import answered_in_own_words, own_words_line
 
 TEMPLATE_DIR = Path(__file__).parent / "templates"
 
@@ -95,6 +97,8 @@ def build_sections(
     front: str,
     images: list[str] | None = None,
     recon: dict[str, list[str]] | None = None,
+    dims: dict[str, list[str]] | None = None,
+    notes: dict[str, dict[str, str]] | None = None,
 ) -> PackSections:
     """Render Level 0 / assembly core / Level 1 / Level 2 text for every part."""
     conns, rels = connections_by_part(report), relations_by_part(report)
@@ -103,7 +107,16 @@ def build_sections(
     l1s = {p.id: level1_short(p) for p in ranked}
     l2 = {
         p.id: env.get_template("part.md.j2")
-        .render(c=level2_context(p, rels.get(p.id), (recon or {}).get(p.id), report))
+        .render(
+            c=level2_context(
+                p,
+                rels.get(p.id),
+                (recon or {}).get(p.id),
+                report,
+                (dims or {}).get(p.id),
+                (notes or {}).get(p.id),
+            )
+        )
         .rstrip()
         + "\n"
         for p in ranked
@@ -126,6 +139,10 @@ def _assembly_core_text(report: Report) -> str:
     if not a["has_assembly"]:
         return ""
     lines = ["## Relations", *([f"- {r}" for r in a["relations"]] or ["- none found"])]
+    lines += ["", "## Mating features", *([f"- {m}" for m in a["mates"]] or ["- none found"])]
+    if a["joins"]:
+        lines += ["", "## How the parts go together", *[f"- {j}" for j in a["joins"]]]
+        lines += ["", "## Assembly order", *[f"- {o}" for o in a["order"]]]
     lines += ["", "## Fastener shopping list", *([f"- {s}" for s in a["shopping"]] or ["- none"])]
     if a["placements"]:
         lines += [
@@ -148,6 +165,9 @@ def _qa_rows(report: Report) -> list[str]:
     }
     rows = []
     for a in u.answers:
+        if a.status == "answered" and answered_in_own_words(a.value):
+            rows.append(own_words_line(a.question or a.question_id, a.value, a.note))
+            continue
         value = f" -> {a.value}" if a.status == "answered" else ""
         note = f" (note: {a.note})" if a.note else ""
         rows.append(f"{word[a.status]}: {a.question or a.question_id}{value}{note}")
@@ -179,10 +199,12 @@ def write_pack(
     meshes: bool = False,
     mesh_max_triangles: int = DEFAULT_MAX_TRIANGLES,
     mesh_visual_max_triangles: int | None = None,
+    mesh_collision: str = "single",
     image_set: str = "basic",
     image_max_side: int = 1200,
+    folder: Path | None = None,
 ) -> Path:
-    """Write the whole pack folder and return its path."""
+    """Write the whole pack folder (to *folder*, or ``<out_dir>/<name>_context_pack``) and return its path."""
     return write_pack_build(
         analysis,
         out_dir,
@@ -190,12 +212,34 @@ def write_pack(
         context_file,
         images,
         tracker,
+        folder=folder,
         meshes=meshes,
         mesh_max_triangles=mesh_max_triangles,
         mesh_visual_max_triangles=mesh_visual_max_triangles,
+        mesh_collision=mesh_collision,
         image_set=image_set,
         image_max_side=image_max_side,
     ).folder
+
+
+def _append_checks_block(report: Report, folder: Path) -> None:
+    """Add "Checks run on this result" to the read-me, from the files just written. Never costs the pack."""
+    from stepscribe.verify.checks import check_report, checks_block, load_result
+
+    try:
+        _, robot, urdf_text = load_result(folder / "data" / "report.json")
+        block = checks_block(check_report(report, robot, urdf_text))
+        readme = folder / "00_READ_ME_FIRST.md"
+        text = readme.read_text(encoding="utf-8")
+        readme.write_text(text.rstrip("\n") + "\n\n" + block, encoding="utf-8", newline="\n")
+    except Exception:  # noqa: BLE001 - the checks are an extra; the pack is complete without them
+        return
+
+
+def _software_drawn() -> bool:
+    from stepscribe.render.raster import active_renderer
+
+    return active_renderer() == "numpy"
 
 
 def _unconnected_groups(report: Report) -> list[str]:
@@ -229,6 +273,7 @@ def write_pack_build(
     meshes: bool = False,
     mesh_max_triangles: int = DEFAULT_MAX_TRIANGLES,
     mesh_visual_max_triangles: int | None = None,
+    mesh_collision: str = "single",
     image_set: str = "basic",
     image_max_side: int = 1200,
 ) -> PackBuild:
@@ -264,10 +309,30 @@ def write_pack_build(
         )
     if tracker is not None:
         tracker.stage("write", "writing the pack files")
+    from stepscribe.describe.dimensions import dimension_lines
     from stepscribe.describe.reconstruct import reconstruction
+    from stepscribe.geometry.section_stack import section_lines, section_stack
+    from stepscribe.render.extra_images import is_extra_set, wants_dimensions, wants_section_table
 
     recon = {ap.part.id: reconstruction(ap.part, ap.geom) for ap in analysis.parts}
-    sections = build_sections(report, root_name, env, up, front, images_written, recon)
+    dims: dict[str, list[str]] = {}
+    for ap in analysis.parts:
+        lines: list[str] = []
+        if wants_dimensions(image_set):
+            lines += dimension_lines(ap.part, ap.geom)
+        if wants_section_table(image_set):
+            try:
+                lines += ["", "### Cross-sections (part axes, mm)", ""]
+                lines += section_lines(section_stack(ap.geom))
+            except Exception as exc:  # noqa: BLE001 - never lose the pack over one table
+                lines.append(f"Cross-sections unavailable ({type(exc).__name__}).")
+        if lines:
+            dims[ap.part.id] = lines
+    from stepscribe.understanding.components import component_lines
+    from stepscribe.understanding.intent import intent_lines, parse_intent, resolve_notes
+
+    notes = resolve_notes(parse_intent(ctx), report)[0]
+    sections = build_sections(report, root_name, env, up, front, images_written, recon, dims, notes)
 
     def put(rel: str, text: str) -> None:
         (folder / rel).write_text(text, encoding="utf-8", newline="\n")
@@ -278,10 +343,12 @@ def write_pack_build(
             up=up,
             front=front,
             has_images=bool(images_written),
-            image_set=image_set if images and image_set in ("standard", "full") else None,
+            software_drawn=bool(images_written) and _software_drawn(),
+            image_set=image_set if images and is_extra_set(image_set) else None,
             sources=report.sources,
             frame_hedge=frame_hedge(report.warnings),
             file_notes=[w for w in report.warnings if any(m in w for m in FILE_NOTE_MARKERS)],
+            name_warning=next((w for w in report.warnings if NON_UTF8_WARNING in w), None),
             unconnected_groups=_unconnected_groups(report),
             images_not_drawn=[
                 w.removeprefix("image not drawn: ")
@@ -332,7 +399,12 @@ def write_pack_build(
     if ctx or qa:
         put(
             "04_design_context.md",
-            env.get_template("04_design_context.md.j2").render(ctx=ctx, qa=qa),
+            env.get_template("04_design_context.md.j2").render(
+                ctx=ctx,
+                qa=qa,
+                intent=intent_lines(parse_intent(ctx), report),
+                components=component_lines(ctx, report),
+            ),
         )
     header_args = {
         "name": root_name,
@@ -352,6 +424,9 @@ def write_pack_build(
     text, detailed, short = compose_budgeted(sections, budget_tokens, header)
     put("context_pack.md", text)
     write_report(report, folder / "data" / "report.json", config.FLOAT_PRECISION)
+    from stepscribe.pack.bom_csv import write_bom_csv
+
+    write_bom_csv(report, folder / "data" / "bom.csv")  # an assembly only
     # the robot files come last: if one of them fails, the text pack above is already complete
     from stepscribe.pack.robot import robot_json
 
@@ -368,11 +443,17 @@ def write_pack_build(
             assert robot_dict is not None
             with timings.stage("meshes"):
                 link_meshes = write_link_meshes(
-                    analysis, robot_dict, folder, mesh_max_triangles, mesh_visual_max_triangles
+                    analysis,
+                    robot_dict,
+                    folder,
+                    mesh_max_triangles,
+                    mesh_visual_max_triangles,
+                    mesh_collision,
                 )
         urdf = urdf_text(report, link_meshes)
         if urdf is not None:
             put("robot.urdf", urdf)
+    _append_checks_block(report, folder)
     if report.meta.options.get("debug_graphs"):
         import json
 

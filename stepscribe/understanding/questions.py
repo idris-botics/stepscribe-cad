@@ -16,11 +16,15 @@ from typing import Any
 
 from stepscribe import config
 from stepscribe.assembly.file_frames import FRAME_WARNING
-from stepscribe.models.schema import AnswerOption, Question, Report
+from stepscribe.models.schema import AnswerOption, Part, Question, Report
 from stepscribe.understanding.arm_check import is_robot
 from stepscribe.understanding.process import is_complex_guess, rules
 
 MAX_QUESTIONS = 10
+CONNECTION_QUESTION_CAP = (
+    3  # "rests on, no fasteners" questions in one run; true grouping is planned for 2.3
+)
+TINY_PART_VOLUME_SHARE = 0.01  # a part below this share of the design volume gets no role question
 GLOBAL_KINDS = ("purpose", "material", "process", "payload")
 CHEAPNESS = {
     "yes_no": 1.0,
@@ -45,6 +49,29 @@ PROCESS_OPTIONS = [
     ("laser_or_waterjet", "laser or waterjet cut"),
     ("injection_molded", "injection molded"),
 ]
+
+
+METAL_MATERIALS = ("alu", "steel", "brass")
+PLASTIC_MATERIALS = ("petg", "pla", "abs", "nylon", "pa12", "cf")
+PLASTIC_PROCESSES = ("fdm_3d_printed", "sla_or_sls_printed")
+METAL_PROCESSES = ("sheet_metal", "laser_or_waterjet", "cnc_turned", "cnc_milled")
+
+
+def material_process_clash(p: Part) -> bool:
+    """A material that was stated (by the file or the designer, not guessed from a name) and a process guess that
+    cannot go together: a metal that looks 3D printed, a plastic that looks cut from sheet or machined. A process the
+    designer declared is not questioned."""
+    u = p.understanding
+    if u is None or u.process.source == "user" or not u.process.ranked:
+        return False
+    if p.mass.material_source not in ("step_file", "user") or p.mass.material_assumed is None:
+        return False
+    label = u.process.ranked[0].label
+    if p.mass.material_assumed in METAL_MATERIALS:
+        return label in PLASTIC_PROCESSES
+    if p.mass.material_assumed in PLASTIC_MATERIALS:
+        return label in METAL_PROCESSES
+    return False
 
 
 def question_id(kind: str, refs: list[str]) -> str:
@@ -164,14 +191,26 @@ def generate_questions(
         and p.understanding.process.ranked[0].confidence
         < float(rules()["guideline_min_confidence"])
     ]
+    clash = [p for p in fab if material_process_clash(p)]
+    if clash and not {p.id for p in clash} <= {p.id for p in weak}:
+        weak = [*weak, *[p for p in clash if p.id not in {w.id for w in weak}]]
     if weak:
         procs = Counter(p.understanding.process.ranked[0].label for p in weak if p.understanding)
         guess = procs.most_common(1)[0][0]
         conf = min(p.understanding.process.ranked[0].confidence for p in weak if p.understanding)
+        if clash:  # one question, not two: the material and the shape disagree
+            sample = clash[0]
+            asked = (
+                f"The file or the designer says {sample.mass.material_assumed} for {len(clash)} of {len(fab)} "
+                f"fabricated parts, but their shape looks {role_label(sample.understanding.process.ranked[0].label)}. "  # type: ignore[union-attr]
+                "How are they made?"
+            )
+        else:
+            asked = f"How are the fabricated parts made? {len(weak)} of {len(fab)} look {role_label(guess)} but I am not sure."
         add(
             _q(
                 "process",
-                f"How are the fabricated parts made? {len(weak)} of {len(fab)} look {role_label(guess)} but I am not sure.",
+                asked,
                 "The process sets the minimum wall thickness, hole edge distances and corner advice.",
                 "single_choice",
                 refs=[p.id for p in weak][:20],
@@ -214,8 +253,11 @@ def generate_questions(
             )
     # ---- per-part and per-joint questions
     gap = 0.1
+    total_volume = sum(x.mass.volume_mm3 for x in parts)
     for p in fab:
         roles = p.understanding.roles if p.understanding else []
+        if len(parts) > 1 and p.mass.volume_mm3 < TINY_PART_VOLUME_SHARE * total_volume:
+            continue  # a sliver of the design (a pad, a spacer): its role changes nothing worth asking
         if (
             len(roles) >= 2
             and roles[0].confidence - roles[1].confidence < gap
@@ -236,9 +278,16 @@ def generate_questions(
                 1.0 - roles[0].confidence,
             )
     if asm is not None:
+        from stepscribe.understanding.intent import is_joined, joined_instance_pairs, parse_intent
+
+        try:
+            stated = joined_instance_pairs(parse_intent(ctx), report)
+        except ValueError:
+            stated = []  # a malformed section is reported where it is applied
         for rel in asm.relations:
             if (
                 rel.predicate == "rests_on"
+                and not is_joined(rel.subject, rel.object, stated)
                 and not _fastened(report, rel.subject, rel.object)
                 and not _jointed(report, rel.subject, rel.object)
             ):
@@ -527,6 +576,74 @@ def _robot_boost(u, questions: list[Question]) -> dict[str, float]:  # type: ign
     return out
 
 
+def _is_rest(q: Question) -> bool:
+    """A "rests on, no fasteners" question: its refs are the resting instance and the supporting one."""
+    return q.kind == "connection_type" and len(q.refs) == 2
+
+
+def _name_the_others(scored: list[tuple[float, Question]]) -> list[tuple[float, Question]]:
+    """With more such questions than a run asks, each names the other instances on its support (T054).
+
+    The text is the same whether or not the others are asked, so a typed answer is printed with the pairs it covers.
+    """
+    rests = {q.id: q for _s, q in scored if _is_rest(q)}
+    if len(rests) <= CONNECTION_QUESTION_CAP:
+        return scored
+    named: list[tuple[float, Question]] = []
+    for s, q in scored:
+        if _is_rest(q):
+            subject, support = q.refs
+            others = sorted({o.refs[0] for o in rests.values() if o.refs[1] == support} - {subject})
+            if others:
+                verb = "also rests" if len(others) == 1 else "also rest"
+                note = (
+                    f" {', '.join(others)} {verb} on {support} with no fasteners: a typed answer here covers "
+                    f"{'it' if len(others) == 1 else 'them'} too, a chosen option answers this pair only."
+                )
+                q = q.model_copy(update={"text": q.text + note})
+        named.append((s, q))
+    return named
+
+
+def _cap_rests(
+    ordered: list[tuple[float, Question]],
+    total: int,
+    answers: dict[str, dict[str, Any]],
+    every: dict[str, Question],
+) -> list[tuple[float, Question]]:
+    """The ranked, unanswered questions of one run with at most CONNECTION_QUESTION_CAP "rests on" ones.
+
+    Only when the design raises more than that: a support with a typed answer has all its pairs covered.
+    """
+    from stepscribe.understanding.answers import answered_in_own_words
+
+    if total <= CONNECTION_QUESTION_CAP:
+        return ordered
+    covered = {
+        q.refs[1]
+        for qid, q in every.items()
+        if (a := answers.get(qid))
+        and a.get("status") == "answered"
+        and answered_in_own_words(a.get("value"))
+    }
+    ordered = [(s, q) for s, q in ordered if not (_is_rest(q) and q.refs[1] in covered)]
+    open_rests = [q for _s, q in ordered if _is_rest(q)]
+    shown, hidden = open_rests[:CONNECTION_QUESTION_CAP], open_rests[CONNECTION_QUESTION_CAP:]
+    later = {q.id for q in hidden}
+    ordered = [(s, q) for s, q in ordered if q.id not in later]
+    elsewhere = [q for q in hidden if q.refs[1] not in {o.refs[1] for o in shown}]
+    if shown and elsewhere:
+        last = shown[-1].id
+        note = (
+            f" {len(elsewhere)} more such question(s) about other supports are asked after these."
+        )
+        ordered = [
+            (s, q.model_copy(update={"text": q.text + note}) if q.id == last else q)
+            for s, q in ordered
+        ]
+    return ordered
+
+
 def _rank(
     scored: list[tuple[float, Question]],
     answers: dict[str, dict[str, Any]],
@@ -534,6 +651,8 @@ def _rank(
     robot: dict[str, float] | None = None,
 ) -> list[Question]:
     """Rank by value; with ``limit=None`` every question is returned, answered ones included."""
+    scored = _name_the_others(scored)
+    every = {q.id: q for _s, q in scored if _is_rest(q)}
     out: list[tuple[float, Question]] = []
     seen: set[str] = set()
     for s, q in scored:
@@ -555,6 +674,8 @@ def _rank(
             boost = robot[q.id] - s  # the robot order replaces the value score entirely
         out.append((s + boost, q))
     out.sort(key=lambda t: (-t[0], t[1].id))
+    if limit is not None:
+        out = _cap_rests(out, len(every), answers, every)
     ranked = [q for _s, q in (out if limit is None else out[:limit])]
     for i, q in enumerate(ranked, 1):
         q.priority = i

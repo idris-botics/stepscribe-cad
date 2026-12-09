@@ -14,7 +14,10 @@ from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
+from OCP.gp import gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
+from OCP.TopAbs import TopAbs_VERTEX
+from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Shape
 
 from stepscribe import config, timings
@@ -22,7 +25,9 @@ from stepscribe.assembly.tree import InstanceData, to_trsf
 from stepscribe.features.bosses import _is_convex_full_cylinder
 from stepscribe.features.holes import find_bore_faces
 from stepscribe.geometry.occ_utils import (
+    SolidClassifier,
     Vec,
+    as_vertex,
     canonical_dir,
     interior_uv,
     outward_normal,
@@ -85,7 +90,7 @@ def _local_face_boxes(geom: PartGeom) -> np.ndarray:
     Conservative: a face's true surface lies inside its box, so box tests never discard a
     face that could be the nearest one.
     """
-    from stepscribe.render.tessellate import tessellate
+    from stepscribe.geometry.tessellate import tessellate
 
     mesh = tessellate(geom, with_edges=False)
     n = len(geom.table.faces)
@@ -133,10 +138,19 @@ def part_faces(geom: PartGeom) -> PartFaces:
     return pf
 
 
-def _overlap(a: InstanceData, b: InstanceData, fa: int, fb: int) -> tuple[float, Vec]:
-    """(area, centroid) of the overlap of two planar faces, in the assembly frame."""
+def _overlap(
+    a: InstanceData, b: InstanceData, fa: int, fb: int, shift: Vec | None = None
+) -> tuple[float, Vec]:
+    """(area, centroid) of the overlap of two planar faces, in the assembly frame.
+
+    *shift* moves B's face along the normal onto A's plane first: two faces a small gap apart share no
+    surface, so the boolean common of them is empty, but their overlap in projection is the contact area."""
     face_a = transform_shape(a.ap.geom.table.faces[fa].face, to_trsf(a.matrix))
     face_b = transform_shape(b.ap.geom.table.faces[fb].face, to_trsf(b.matrix))
+    if shift is not None:
+        move = gp_Trsf()
+        move.SetTranslation(gp_Vec(float(shift[0]), float(shift[1]), float(shift[2])))
+        face_b = transform_shape(face_b, move)
     common = BRepAlgoAPI_Common(face_a, face_b)
     if not common.IsDone():
         return 0.0, np.zeros(3)
@@ -167,7 +181,9 @@ def planar_contact_detail(
     weighted = np.zeros(3)
     best: tuple[float, Vec] | None = None
     for i, j in pairs[:MAX_FACE_PAIRS]:
-        area, centre = _overlap(a, b, fa.planes[i].index, fb.planes[j].index)
+        gap = float(off[i, j])  # signed distance of B's plane from A's plane, along A's normal
+        shift = -gap * na[i] if abs(gap) > config.LINEAR_TOL else None
+        area, centre = _overlap(a, b, fa.planes[i].index, fb.planes[j].index, shift)
         if area > MIN_CONTACT_AREA:
             total += area
             weighted += area * centre
@@ -225,12 +241,18 @@ def cylindrical_fit(
     return best
 
 
-def detect_contacts(instances: list[InstanceData], tracker: Tracker | None = None) -> list[Contact]:
+def detect_contacts(
+    instances: list[InstanceData],
+    tracker: Tracker | None = None,
+    faces: dict[str, PartFaces] | None = None,
+) -> list[Contact]:
     """All contacts and near misses between instance pairs."""
     if len(instances) < 2:
         return []
     with timings.stage("assembly.contacts.part_faces"):
-        cache = {i.part_id: part_faces(i.ap.geom) for i in instances}
+        cache = (
+            faces if faces is not None else {i.part_id: part_faces(i.ap.geom) for i in instances}
+        )
     lo = np.array([i.bounds[0] for i in instances]) - config.NEAR_MISS_MAX
     hi = np.array([i.bounds[1] for i in instances]) + config.NEAR_MISS_MAX
     candidates = [
@@ -336,6 +358,46 @@ def _distance(a: TopoDS_Shape, b: TopoDS_Shape) -> BRepExtrema_DistShapeShape:
     return dss
 
 
+MAX_PENETRATION_PROBES = 8  # vertices of each solid tried, besides the centre of the shared box
+
+
+def _vertex_points(shape: TopoDS_Shape, limit: int) -> list[Vec]:
+    """Up to *limit* vertices of *shape*, spread evenly over its sorted list so the choice is repeatable."""
+    from OCP.BRep import BRep_Tool
+
+    explorer = TopExp_Explorer(shape, TopAbs_VERTEX)
+    pts: list[tuple[float, float, float]] = []
+    while explorer.More():
+        p = BRep_Tool.Pnt_s(as_vertex(explorer.Current()))
+        pts.append((round(p.X(), 6), round(p.Y(), 6), round(p.Z(), 6)))
+        explorer.Next()
+    pts = sorted(set(pts))
+    if len(pts) > limit:
+        pts = [pts[i * len(pts) // limit] for i in range(limit)]
+    return [np.array(p, dtype=float) for p in pts]
+
+
+def _penetrates(a: InstanceData, b: InstanceData) -> bool:
+    """True when one solid reaches inside the other (not merely onto its surface).
+
+    The centre of the shared bounding box and up to eight vertices of each solid are classified against
+    the other solid; a point strictly inside (more than ``LINEAR_TOL`` from the surface) means overlap.
+    Points on the boundary do not count, so a face, an edge or a corner touch is not an overlap."""
+    lo = np.maximum(a.bounds[0], b.bounds[0])
+    hi = np.minimum(a.bounds[1], b.bounds[1])
+    probes_in_b = _vertex_points(a.shape, MAX_PENETRATION_PROBES)
+    probes_in_a = _vertex_points(b.shape, MAX_PENETRATION_PROBES)
+    centre = (lo + hi) / 2.0
+    has_volume = bool(np.all(hi - lo > config.LINEAR_TOL))
+    in_a = SolidClassifier(a.shape, config.LINEAR_TOL)
+    in_b = SolidClassifier(b.shape, config.LINEAR_TOL)
+    if has_volume and (in_a.state(centre) == "in" and in_b.state(centre) == "in"):
+        return True
+    return any(in_b.state(p) == "in" for p in probes_in_b) or any(
+        in_a.state(p) == "in" for p in probes_in_a
+    )
+
+
 def _pair_contacts(a: InstanceData, b: InstanceData, cache: dict[str, PartFaces]) -> list[Contact]:
     shapes = _candidate_shapes(a, b, cache[a.part_id], cache[b.part_id])
     if shapes is None:
@@ -387,8 +449,8 @@ def _pair_contacts(a: InstanceData, b: InstanceData, cache: dict[str, PartFaces]
                 )
             )
         else:
-            # Touching, but not over a face and not as a shaft in a bore: along an edge or at a
-            # point. Telling the two apart took the number of closest-point solutions the solver
+            # Touching, but not over a face and not as a shaft in a bore. Either the solids run into
+            # each other (overlap) or they meet along an edge or at a point. Telling the two apart took the number of closest-point solutions the solver
             # returned, which depends on the thread count, so the same input gave different
             # reports. One kind is the same every time.
             found.append(
@@ -396,7 +458,7 @@ def _pair_contacts(a: InstanceData, b: InstanceData, cache: dict[str, PartFaces]
                     id="",
                     instance_a=a.id,
                     instance_b=b.id,
-                    kind="edge_or_point",
+                    kind="overlap" if _penetrates(a, b) else "edge_or_point",
                     min_distance_mm=dist,
                 )
             )

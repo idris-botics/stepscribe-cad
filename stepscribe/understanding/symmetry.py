@@ -18,15 +18,20 @@ from OCP.GProp import GProp_GProps
 from stepscribe.geometry.occ_utils import Vec, to_np
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.pointdist import SurfaceGrid, sample_surface
+from stepscribe.geometry.tessellate import tessellate
 from stepscribe.models.schema import Axis, SymmetryInfo, Vec3
-from stepscribe.render.tessellate import tessellate
 
 SYM_TOL = 0.05  # mm (raised to 0.2 % of the diagonal for large parts: mesh error)
 SAMPLES = 300
 MAX_TRIANGLES = 120_000
 MAX_FOLD = 24
+COPRIME_FOLD = (
+    MAX_FOLD - 1
+)  # 23: if the part is also unchanged by 1/23 of a turn, every fold passes
 EIGEN_TOL = 0.005  # relative: "equal" principal moments
 DEDUPE_COS = math.cos(math.radians(1.0))
+SIGN_TIE = 1e-3  # components of a direction this close in size count as equally large
+ZERO = 1e-12  # a component of a unit vector below this is noise
 
 
 def _v3(v: Vec) -> Vec3:
@@ -84,6 +89,22 @@ def _unique_dirs(dirs: list[Vec]) -> list[Vec]:
     return out
 
 
+def canonical_direction(v: Vec) -> Vec:
+    """One way to write a plane normal or an axis, whose sign says nothing.
+
+    The largest component is positive (the first of equally large ones) and noise is exactly 0. The linear algebra
+    library of a platform may return either sign, so without this the same part gave different reports.
+    """
+    v = np.where(np.abs(v) < ZERO, 0.0, v)
+    first = int(np.argmax(np.abs(v) >= np.abs(v).max() - SIGN_TIE))
+    return np.asarray(-v if v[first] < 0 else v) + 0.0  # + 0.0: never "-0.0"
+
+
+def _order_key(direction: dict[str, float]) -> tuple[float, float, float]:
+    """The place of a canonical direction in a list: by its components, so Z comes before Y and Y before X."""
+    return round(direction["x"], 3), round(direction["y"], 3), round(direction["z"], 3)
+
+
 def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> SymmetryInfo:
     """Mirror planes and rotational symmetry of a single part."""
     st = SymmetryTester(geom)
@@ -91,7 +112,7 @@ def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> Symmetry
         return SymmetryInfo(description="symmetry not checked (mesh too large or empty)")
     cands = [st.axes[:, i] for i in range(3)] + list(obb_axes or [])
     planes: list[dict[str, object]] = []
-    for n in _unique_dirs(cands):
+    for n in map(canonical_direction, _unique_dirs(cands)):
         ok, dev = st.mirror_ok(st.centroid, n)
         if ok:
             planes.append(
@@ -102,7 +123,9 @@ def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> Symmetry
                 }
             )
     rots: list[dict[str, object]] = []
-    for ax in _unique_dirs([st.axes[:, k] for k in range(3)] + list(obb_axes or [])):
+    for ax in map(
+        canonical_direction, _unique_dirs([st.axes[:, k] for k in range(3)] + list(obb_axes or []))
+    ):
         others = [float(v) for v in st.moments]
         # test fold 2 always; folds >= 3 need two equal moments about perpendicular axes
         eq = _two_equal(others)
@@ -114,14 +137,21 @@ def part_symmetry(geom: PartGeom, obb_axes: list[Vec] | None = None) -> Symmetry
                 best, best_dev = fold, dev
                 break
         if best:
-            rots.append(
-                {
-                    "axis": Axis(origin=_v3(st.centroid), direction=_v3(ax)).model_dump(),
-                    "fold": best,
-                    "max_dev_mm": round(best_dev, 4),
-                }
-            )
-    rots.sort(key=lambda r: (-int(r["fold"]), str(r["axis"])))  # type: ignore[call-overload]
+            rot: dict[str, object] = {
+                "axis": Axis(origin=_v3(st.centroid), direction=_v3(ax)).model_dump(),
+                "fold": best,
+                "max_dev_mm": round(best_dev, 4),
+            }
+            # The search stops at MAX_FOLD. A part that passes 24 and also 23 passes every fold: a body of revolution.
+            # One that passes 24 but not 23 has a fold of 24 or more; a fold above MAX_FOLD // 2 may be a divisor of
+            # a fold that was not tried. Neither is an exact count, and the text must not say it is.
+            if best == MAX_FOLD and st.rotation_ok(st.centroid, ax, COPRIME_FOLD)[0]:
+                rot["continuous"] = True
+            elif best >= MAX_FOLD // 2:
+                rot["at_least"] = True
+            rots.append(rot)
+    planes.sort(key=lambda p: _order_key(p["normal"]))  # type: ignore[arg-type]
+    rots.sort(key=lambda r: (-int(r["fold"]), _order_key(r["axis"]["direction"])))  # type: ignore[call-overload,index]
     return SymmetryInfo(mirror_planes=planes, rotational=rots, description=_describe(planes, rots))
 
 
@@ -129,12 +159,35 @@ def _two_equal(m: list[float]) -> bool:
     return any(abs(m[a] - m[b]) <= EIGEN_TOL * max(m[a], m[b]) for a, b in ((0, 1), (1, 2), (0, 2)))
 
 
+def _axis_text(direction: dict[str, float]) -> str:
+    """ "Z" for an axis along a principal direction, else the unit vector."""
+    v = (direction["x"], direction["y"], direction["z"])
+    k = max(range(3), key=lambda i: abs(v[i]))
+    if abs(abs(v[k]) - 1.0) < 1e-3:
+        return "XYZ"[k]
+    return "(" + ", ".join(f"{c:.2f}" for c in v) + ")"
+
+
+def rotation_phrase(rot: dict[str, object]) -> str:
+    """What was tested, in words: continuous when every fold passed, "at least" when the search ran out."""
+    if rot.get("continuous"):
+        axis: dict[str, float] = rot["axis"]["direction"]  # type: ignore[index]
+        return f"axisymmetric about {_axis_text(axis)}"
+    if rot.get("at_least"):
+        return f"at least {rot['fold']}-fold rotational symmetry"
+    return f"{rot['fold']}-fold rotational symmetry"
+
+
 def _describe(planes: list[dict[str, object]], rots: list[dict[str, object]]) -> str:
+    if rots and rots[0].get("continuous"):
+        return "symmetric: " + rotation_phrase(
+            rots[0]
+        )  # a body of revolution has more planes than were tested
     bits = []
-    if planes:
-        bits.append(f"{len(planes)} mirror plane(s)")
+    if planes:  # only the principal and bounding-box axes are tried as plane normals
+        bits.append(f"at least {len(planes)} mirror plane(s)")
     if rots:
-        bits.append(f"{rots[0]['fold']}-fold rotational symmetry")
+        bits.append(rotation_phrase(rots[0]))
     return "symmetric: " + " and ".join(bits) if bits else "no mirror or rotational symmetry found"
 
 

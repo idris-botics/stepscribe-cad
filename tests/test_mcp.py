@@ -67,6 +67,50 @@ def test_measure_distance_between_instances(tmp_path: Path) -> None:
         tools.measure_distance(str(path), "A", "Z")
 
 
+def _plate_and_block(tmp_path: Path) -> Path:
+    return write_assembly(
+        tmp_path / "pb.step",
+        {"Plate": Box(20, 20, 5), "Block": Box(5, 5, 5)},
+        Node(
+            "PB",
+            children=[
+                Node("Plate", "Plate", Location()),
+                Node("Block", "Block", Location((30, 0, 0))),
+            ],
+        ),
+    )
+
+
+def test_measure_distance_refuses_the_same_instance(tmp_path: Path) -> None:
+    path = str(_plate_and_block(tmp_path))
+    with pytest.raises(ValueError, match="the same instance"):
+        tools.measure_distance(path, "Plate", "Plate")
+    assert "mm" in tools.measure_distance(path, "Plate", "Block")  # two different ones still work
+
+
+def test_measure_distance_asks_for_analysis_first_on_a_big_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = str(_plate_and_block(tmp_path))
+    monkeypatch.setattr(tools, "INLINE_ANALYSIS_MAX_S", 0.0)  # every file counts as big
+    asked = tools.measure_distance(path, "Plate", "Block")
+    assert "has not been analysed yet. Call start_analysis" in asked
+    assert asked == tools.get_overview(path)  # the same text as every other tool gives
+    monkeypatch.setattr(tools, "INLINE_ANALYSIS_MAX_S", 1e9)
+    assert "mm" in tools.measure_distance(
+        path, "Plate", "Block"
+    )  # a small file is still analysed inline
+
+
+def test_an_analysed_file_is_measured_even_when_it_would_count_as_big(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = str(_plate_and_block(tmp_path))
+    tools.get_analysis(path)  # analysed (in memory)
+    monkeypatch.setattr(tools, "INLINE_ANALYSIS_MAX_S", 0.0)
+    assert "Minimum distance" in tools.measure_distance(path, "Plate", "Block")
+
+
 def test_find_parts_by_tag_and_class(step_files) -> None:  # type: ignore[no-untyped-def]
     analysed(step_files["nema17_plate"], step_files["tube"])
     assert "PRT001" in tools.find_parts(str(step_files["nema17_plate"]), "motor mount")
@@ -86,6 +130,73 @@ def test_diff_reports_changes(step_files) -> None:  # type: ignore[no-untyped-de
     assert "No differences" in same
     changed = tools.diff(str(step_files["tube"]), str(step_files["bolt_circle"]))
     assert "Removed part tube" in changed and "Added part bolt_circle" in changed
+
+
+def test_diff_sees_a_moved_hole(step_files) -> None:  # type: ignore[no-untyped-def]
+    a, b = str(step_files["diff_v1"]), str(step_files["diff_v2"])
+    analysed(step_files["diff_v1"], step_files["diff_v2"])
+    text = tools.diff(a, b)
+    assert "Plate" in text and "hole" in text and "moved" in text and "30.0" in text
+    assert "geometry changed" not in text  # the hole is named, so the fallback line is not needed
+    assert "Motor" not in text  # nothing happened to the motor
+
+
+def test_diff_sees_a_moved_instance(step_files) -> None:  # type: ignore[no-untyped-def]
+    analysed(step_files["diff_v1"], step_files["diff_v3"])
+    text = tools.diff(str(step_files["diff_v1"]), str(step_files["diff_v3"]))
+    assert "Motor" in text and "moved 200.0 mm" in text
+    assert "Plate" not in text.replace("Plate.", "")  # only the touch line may name the plate
+    assert "Motor no longer touches Plate." in text
+
+
+def test_diff_of_a_file_with_itself(step_files) -> None:  # type: ignore[no-untyped-def]
+    analysed(step_files["diff_v1"])
+    path = str(step_files["diff_v1"])
+    assert (
+        tools.diff(path, path) == "No differences found in parts, positions, quantities or joints."
+    )
+
+
+def test_diff_with_two_parts_of_one_name(step_files) -> None:  # type: ignore[no-untyped-def]
+    analysed(step_files["same_name_v1"], step_files["same_name_v2"])
+    a, b = str(step_files["same_name_v1"]), str(step_files["same_name_v2"])
+    text = tools.diff(a, b)
+    assert "No differences" not in text
+    assert "volume 8000.0 → 10000.0 mm³" in text and "size 20.0" in text  # the 20 cube grew
+    assert "1000.0" not in text  # the unchanged 10 mm cube is not mentioned
+    assert all("Bracket (PRT" in line for line in text.splitlines())  # each line says which one
+    assert "Added part" not in text and "Removed part" not in text
+    assert tools.diff(a, a) == "No differences found in parts, positions, quantities or joints."
+
+
+def test_diff_says_which_of_several_same_named_parts_came(step_files) -> None:  # type: ignore[no-untyped-def]
+    analysed(step_files["same_name_v1"], step_files["same_name_v3"])
+    text = tools.diff(str(step_files["same_name_v1"]), str(step_files["same_name_v3"]))
+    assert "Added part Bracket (" in text and "one of 3 named Bracket" in text
+    assert (
+        "Removed part" not in text and "size" not in text
+    )  # the two that were there are unchanged
+    back = tools.diff(str(step_files["same_name_v3"]), str(step_files["same_name_v1"]))
+    assert "Removed part Bracket (one of 3 named Bracket)." in back
+
+
+_IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+
+def test_diff_names_a_turned_instance(step_files) -> None:  # type: ignore[no-untyped-def]
+    """The rotation matrix is compared, not only the position."""
+    from stepscribe.compare.describe import describe_changes
+    from stepscribe.mcp.tools import get_analysis
+
+    analysed(step_files["rotated_assembly"])
+    report = get_analysis(str(step_files["rotated_assembly"])).report
+    assert report.assembly
+    turned = report.model_copy(deep=True)
+    quarter = next(i for i in turned.assembly.instances if i.rotation_matrix != _IDENTITY)  # type: ignore[union-attr]
+    quarter.rotation_matrix = [list(row) for row in _IDENTITY]
+    lines = describe_changes(report, turned)
+    assert len(lines) == 1 and "rotated" in lines[0] and "moved" not in lines[0]
+    assert describe_changes(report, report) == []
 
 
 def test_results_are_cached_by_file_hash(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
@@ -253,3 +364,17 @@ def test_export_pack_can_save_a_copy_next_to_the_file(step_files, monkeypatch, t
     text = tools.export_pack(str(step_files["plate_4xM3"]), copy_to=str(dest))
     assert "Saved a copy in:" in text
     assert any(dest.glob("*_stepscribe/*_FULL.md")) and any(dest.glob("*.zip"))
+
+
+def test_every_tool_that_analyses_inline_asks_for_the_analysis_of_a_big_file(  # type: ignore[no-untyped-def]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """measure_distance, section, render_view and the interview tools share one rule (T023 audit)."""
+    path = str(_plate_and_block(tmp_path))
+    monkeypatch.setattr(tools, "INLINE_ANALYSIS_MAX_S", 0.0)  # every file counts as big
+    asked = "has not been analysed yet. Call start_analysis"
+    assert asked in tools.get_questions(path)
+    assert asked in tools.submit_answer(path, "Q000000", "answered", "x")
+    for call in (lambda: tools.section(path, "z=1"), lambda: tools.render_view(path, "iso")):
+        with pytest.raises(tools.NotAnalysed, match="has not been analysed yet"):
+            call()

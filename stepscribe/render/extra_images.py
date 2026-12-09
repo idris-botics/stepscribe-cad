@@ -75,24 +75,96 @@ SEVERITY = {
 
 # image types of each set, in the order they are rendered (the basic set adds none)
 STANDARD_TYPES = ("holes", "views", "weak")
-FULL_ONLY_TYPES = ("features", "section", "walls")
+FULL_ONLY_TYPES = ("features", "section", "walls", "cuts", "details", "below")
 TYPES = {"standard": STANDARD_TYPES, "full": STANDARD_TYPES + FULL_ONLY_TYPES}
 # image types of the whole assembly (robots and assemblies only): module with make_assembly()
 STANDARD_ASSEMBLY_TYPES = ("contacts", "links", "kinematic")
-FULL_ONLY_ASSEMBLY_TYPES = ("ranges",)
+FULL_ONLY_ASSEMBLY_TYPES = ("ranges", "opened")
 ASSEMBLY_MODULES: dict[str, str] = {
     "contacts": "stepscribe.render.contact_view",
     "links": "stepscribe.render.link_view",
     "kinematic": "stepscribe.render.skeleton_view",
     "ranges": "stepscribe.render.range_view",
+    "opened": "stepscribe.render.inside_view",
 }
 
 
+# ---------------------------------------------------------------- output groups (--include)
+CUSTOM = "custom:"
+# group: (part image types, assembly image types); the overview pictures are always drawn when
+# pictures are on. "dimensions" is also the Dimensions section of each part file.
+GROUPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "dimensions": (("views",), ()),
+    "holes": (("holes",), ()),
+    "features": (("features",), ()),
+    "details": (("details",), ()),
+    "inside": (("below",), ("opened",)),
+    "sections": (("section", "cuts"), ()),
+    "thickness": (("walls",), ()),
+    "weak": (("weak",), ()),
+    "assembly": ((), STANDARD_ASSEMBLY_TYPES + ("ranges",)),
+}
+GROUP_NAMES = tuple(GROUPS)
+
+
+def parse_groups(text: str) -> list[str]:
+    """The groups in a comma list, in the canonical order without duplicates; "none" gives [].
+
+    Raises ValueError, naming the valid groups, for a name that is not one.
+    """
+    names = [t.strip().lower() for t in text.split(",") if t.strip()]
+    if names == ["none"]:
+        return []
+    for n in names:
+        if n not in GROUPS:
+            raise ValueError(f"unknown group '{n}'; the groups are: {', '.join(GROUP_NAMES)}")
+    return [g for g in GROUP_NAMES if g in names]
+
+
+def custom_set(groups: list[str]) -> str:
+    """The image-set name for these groups: 'custom:holes+weak'."""
+    return CUSTOM + "+".join(g for g in GROUP_NAMES if g in groups)
+
+
+def groups_of(image_set: str) -> list[str]:
+    return (
+        [g for g in image_set[len(CUSTOM) :].split("+") if g]
+        if image_set.startswith(CUSTOM)
+        else []
+    )
+
+
+def is_extra_set(image_set: str) -> bool:
+    """True when the set adds pictures beyond the basic views."""
+    return image_set in ("standard", "full") or image_set.startswith(CUSTOM)
+
+
+def wants_dimensions(image_set: str) -> bool:
+    """The Dimensions text is written unless the chosen groups leave "dimensions" out."""
+    return not image_set.startswith(CUSTOM) or "dimensions" in groups_of(image_set)
+
+
+def wants_section_table(image_set: str) -> bool:
+    """The Cross-sections table is written for the full set or when "sections" is chosen.
+
+    It costs a few seconds for a part with many faces, so the quicker sets leave it out.
+    """
+    return image_set == "full" or (
+        image_set.startswith(CUSTOM) and "sections" in groups_of(image_set)
+    )
+
+
 def types_for(image_set: str) -> tuple[str, ...]:
+    if image_set.startswith(CUSTOM):
+        chosen = {t for g in groups_of(image_set) for t in GROUPS[g][0]}
+        return tuple(t for t in STANDARD_TYPES + FULL_ONLY_TYPES if t in chosen)
     return TYPES.get(image_set, ())
 
 
 def assembly_types_for(image_set: str) -> tuple[str, ...]:
+    if image_set.startswith(CUSTOM):
+        chosen = {t for g in groups_of(image_set) for t in GROUPS[g][1]}
+        return tuple(t for t in STANDARD_ASSEMBLY_TYPES + FULL_ONLY_ASSEMBLY_TYPES if t in chosen)
     if image_set == "full":
         return STANDARD_ASSEMBLY_TYPES + FULL_ONLY_ASSEMBLY_TYPES
     return STANDARD_ASSEMBLY_TYPES if image_set == "standard" else ()
@@ -356,6 +428,9 @@ MODULES: dict[str, str] = {
     "features": "stepscribe.render.feature_view",
     "section": "stepscribe.render.section_view",
     "walls": "stepscribe.render.wall_view",
+    "cuts": "stepscribe.render.cuts_view",
+    "details": "stepscribe.render.detail_view",
+    "below": "stepscribe.render.inside_view",
 }
 
 

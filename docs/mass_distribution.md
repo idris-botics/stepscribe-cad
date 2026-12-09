@@ -14,6 +14,9 @@ estimates from CAD volume and the material or density named for each part. They 
   hold the pose (minus what gravity applies about the joint's positive axis). A joint is refused when a link
   beyond it has an unknown mass, geometry that is complex or free-form, or is not a closed solid.
 
+When no part of an assembly has a material, there is no centre of mass. The overview then gives the **centre of
+volume**, with every part counted at the same density, and says that it is not the centre of mass.
+
 ## Optional payload
 
 ```yaml

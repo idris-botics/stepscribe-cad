@@ -67,6 +67,13 @@
   #askControls { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); column-gap:16px; }
   #askControls > textarea, #askControls > label:not(.opt) { grid-column:1 / -1; }
   #chip > div { min-width:0; } #chipSub, #chipName { overflow-wrap:anywhere; }
+  .gtitle { margin:20px 0 -2px; font:600 17px var(--head); letter-spacing:.01em; }
+  .gtitle + .row { margin-top:8px; }
+  .glance { border:1px solid var(--line); border-left:4px solid var(--dim); border-radius:3px; background:var(--paper); padding:10px 16px; margin:0 0 14px; }
+  .glance.fine { border-left-color:var(--ok); }
+  .glance b { font:600 17px var(--head); }
+  .glance ul { margin:6px 0 2px; }
+  .next { margin:0 0 12px; color:var(--ink); font-size:15.5px; }
   .btnwrap { display:flex; flex-direction:column; gap:5px; align-items:flex-start; }
 
   /* progress drawn as a CAD dimension line */
@@ -166,25 +173,33 @@
       <label>Sample files<select id="samples"><option value="">none found</option></select>
         <span class="hint">STEP files in the robot_steps folder next to the project.</span></label>
     </div></div>
-    <h2 class="step2"><span class="step">2</span>Options <span class="mute">all optional</span></h2>
-    <p class="lead">Images with dimensions and the collision check are always included; the image set decides how many.</p>
+    <h2 class="step2"><span class="step">2</span>Options <span class="mute">all optional; you can also answer questions after the analysis</span></h2>
+    <p class="lead">Pictures with dimensions and the collision check are always included; the picture set decides how many.</p>
+    <div class="gtitle">How it is made</div>
     <div class="row fields opts">
       <label>Process<select id="process"><option value="">not declared (asked later)</option><option value="fdm">3D printed (FDM)</option><option value="sheet">sheet metal</option><option value="cnc">CNC machined</option><option value="unknown">I do not know</option></select>
-        <span class="hint">How the parts are made: it sets the wall and edge guidelines. Without it, a guess below 0.75 confidence gives no process guideline.</span></label>
+        <span class="hint">It sets the wall and edge guidelines. Without it, a guess below 0.75 confidence gives no process guideline.</span></label>
       <label>Material<input type="text" id="material" placeholder="alu, steel, pla, petg...">
         <span class="hint">Gives each part a mass. Empty: mass unknown.</span></label>
       <label>Density (g/cm³)<input type="number" id="density" step="0.01" min="0">
-        <span class="hint">Instead of a material, e.g. 2.70 for aluminium.</span></label>
+        <span class="hint">Use this instead of a material, e.g. 2.70 for aluminium.</span></label>
+    </div>
+    <div class="gtitle">Which way is up</div>
+    <div class="row fields opts">
       <label>Up axis<select id="up"><option>+Z</option><option>-Z</option><option>+Y</option><option>-Y</option><option>+X</option><option>-X</option></select>
         <span class="hint">The model axis that points up.</span></label>
-      <label>Image set<select id="imageset"><option value="basic">basic</option><option value="standard" selected>standard</option><option value="full">full</option></select>
-        <span class="hint">basic: quick views. standard: for an AI in chat. full: for a human review (slower).</span></label>
       <label>Front axis<select id="front"><option>-Y</option><option>+Y</option><option>+X</option><option>-X</option><option>+Z</option><option>-Z</option></select>
         <span class="hint">The axis that faces you. Not the up axis.</span></label>
     </div>
-    <div class="row">
-      <div class="btnwrap"><button class="primary" id="go">Analyse</button></div>
+    <div class="gtitle">Pictures</div>
+    <div class="row fields opts">
+      <label>Picture set<select id="imageset"><option value="basic">Quick views (fastest)</option><option value="standard" selected>For an AI chat (recommended)</option><option value="full">Everything, for a human review (slowest)</option></select>
+        <span class="hint">Quick views: a few overall pictures. For an AI chat: adds a hole map, a three-view drawing and weak-spot marks per part. Everything: adds sections, features and wall thickness.</span></label>
     </div>
+    <div class="row">
+      <div class="btnwrap"><button class="primary" id="go">Analyse</button><span class="hint">Reads the file and builds the pack. Nothing is sent anywhere.</span></div>
+    </div>
+    <div class="err" id="goErr" role="alert"></div>
     <div class="mute" id="picked"></div>
     <div class="mute" id="envnote" style="display:none"></div>
   </div>
@@ -192,7 +207,7 @@
   <div class="card" id="progCard" style="display:none">
     <h2 id="progTitle">Working…</h2>
     <div id="bar"><div id="fill" data-pct=""></div></div>
-    <div id="progMsg" class="mute"></div>
+    <div id="progMsg" class="mute" aria-live="polite"></div>
     <div id="progEta" class="mute"></div>
     <div class="row" id="progCancelRow"><div class="btnwrap"><button id="cancel">Cancel</button><span class="hint">Stops this run; nothing is saved.</span></div></div>
     <div class="err" id="err"></div>
@@ -200,12 +215,14 @@
 
   <div class="card" id="resCard" style="display:none">
     <div class="stats" id="stats"></div>
+    <div class="glance" id="glance"></div>
+    <p class="next" id="nextSteps"></p>
     <div class="row" style="margin:0 0 10px">
       <div class="btnwrap"><button class="primary" id="askBtn">Ask me questions</button><span class="hint">What geometry cannot tell; each answer updates the analysis.</span></div>
       <div class="btnwrap"><a id="zip"><button>Download pack (.zip)</button></a><span class="hint">Text, part files, images and report.json.</span></div>
     </div>
-    <div class="tabs" id="tabs"></div>
-    <div id="tabBody"></div>
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div id="tabBody" role="tabpanel"></div>
   </div>
   <div class="card" id="askCard" style="display:none">
     <h2>Questions for you</h2>
@@ -221,7 +238,7 @@
       <div class="btnwrap"><button id="askBack">Back</button><span class="hint">Undo the last answer.</span></div>
       <div class="btnwrap"><button id="askDone">Done</button><span class="hint">Stop; download the pack for the update.</span></div>
     </div>
-    <div class="change" id="askChange" style="display:none"></div>
+    <div class="change" id="askChange" style="display:none" aria-live="polite"></div>
   </div>
 </main>
 <div id="lightbox" role="dialog" aria-modal="true" aria-label="Image viewer">
@@ -278,7 +295,7 @@ function params() {
            images: true, image_set: $('imageset').value, interference: true };
 }
 $('go').onclick = async () => {
-  $('err').textContent = ''; $('resCard').style.display = 'none';
+  $('goErr').textContent = ''; $('err').textContent = ''; $('resCard').style.display = 'none';
   let res;
   const p = params();
   const qs = new URLSearchParams({ ...p, name: chosenFile ? chosenFile.name : '' });
@@ -294,7 +311,7 @@ $('go').onclick = async () => {
   } else if (chosenFile) res = await api('/api/upload?' + qs, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: chosenFile });
   else if (chosenSample !== null) res = await api('/api/start_path', JSON_POST({ ...p, sample: chosenSample }));
   else if ($('path').value.trim()) res = await api('/api/start_path', JSON_POST({ ...p, path: $('path').value.trim() }));
-  else { alert('Choose a file or enter a path first.'); return; }
+  else { $('goErr').textContent = 'Choose a file, enter a path or pick a sample in step 1 first.'; return; }
   const j = await res.json();
   if (j.error) { $('progCard').style.display = ''; $('err').textContent = j.error; return; }
   jobId = j.id; $('progCard').classList.remove('done'); $('progCard').style.display = ''; $('go').disabled = true; $('cancel').disabled = false;
@@ -334,8 +351,17 @@ function show(s) {
   $('askBtn').parentElement.style.display = $('askBtn').style.display;
   prevView = null;
   const holes = r.parts.reduce((a, p) => a + p.holes, 0);
+  const mass = r.total_mass_g != null ? r.total_mass_g : (r.parts.length === 1 && r.parts[0].dims && r.parts[0].dims.mass_g != null ? r.parts[0].dims.mass_g : null);
+  const nq = r.understanding ? r.understanding.questions.length : 0;
+  const unknown = [];
+  if (mass == null) unknown.push('Mass: unknown, because no material or density was given. Answer the material question, or set a material in Options and analyse again.');
+  if (nq) unknown.push(`${nq} open question(s) that the geometry cannot answer (what it is made of, how it is made, what it is for). Press "Ask me questions"; you can answer in your own words.`);
+  if (r.warnings.length) unknown.push(`${r.warnings.length} warning(s) about what the tool skipped or was unsure of: see the Warnings tab.`);
+  $('glance').className = 'glance' + (unknown.length ? '' : ' fine');
+  $('glance').innerHTML = unknown.length ? `<b>What is still unknown</b>${list(unknown)}` : '<b>Nothing important is missing.</b> <span class="mute">The mass, the questions and the warnings are all covered.</span>';
+  $('nextSteps').textContent = 'Next: (1) optional: answer a few questions to improve the roles, mass and loads; (2) copy the Context pack text into your chat, or download the pack.';
   $('stats').innerHTML = [['Different parts', r.parts.length], ['Total parts', r.instances], ['Holes', holes], ['Relations', r.relations.length],
-    ['Mass', r.total_mass_g == null ? 'unknown' : r.total_mass_g.toFixed(1) + ' g'], ['Unit in file', r.unit]]
+    ['Mass', mass == null ? 'unknown' : mass.toFixed(1) + ' g'], ['Unit in file', r.unit]]
     .map(([k, v]) => `<div class="stat"><span class="mute">${k}</span><b>${esc(v)}</b></div>`).join('')
     + (r.frame_hedge ? `<div role="alert" style="flex-basis:100%;border:1px solid #c0392b;padding:8px 10px;border-radius:6px"><b>Warning:</b> ${esc(r.frame_hedge)} See the Warnings tab.</div>` : '');
   const tabs = {
@@ -361,10 +387,10 @@ function show(s) {
     'Images': ['Labelled views with dimensions in mm. Click one to enlarge.', () => r.images.length ? `<div class="grid">${r.images.map(i => `<div><img loading="lazy" src="${esc(tq(`/files/${id}/${i}`))}" data-src="${esc(tq(`/files/${id}/${i}`))}"><div class="mute">${esc(i)}</div></div>`).join('')}</div>` : '<div class="mute">No images were rendered (the option was off).</div>'],
   };
   if (r.warnings.length || r.errors.length) tabs['Warnings'] = ['What the tool was unsure about or skipped. Check these first.', () => `${list(r.warnings, 'no file-level warnings')}${r.errors.length ? `<div class="sec">Errors</div>${list(r.errors.map(e => JSON.stringify(e)))}` : ''}`];
-  $('tabs').innerHTML = Object.keys(tabs).map((t, i) => `<button class="${i ? '' : 'on'}" data-t="${esc(t)}">${t}</button>`).join('');
+  $('tabs').innerHTML = Object.keys(tabs).map((t, i) => `<button role="tab" aria-selected="${i ? 'false' : 'true'}" class="${i ? '' : 'on'}" data-t="${esc(t)}">${t}</button>`).join('');
   const open = async t => {
     window.__current = t;
-    [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    [...$('tabs').children].forEach(b => { b.classList.toggle('on', b.dataset.t === t); b.setAttribute('aria-selected', b.dataset.t === t ? 'true' : 'false'); });
     if (t === 'Context pack' && result.stale) {
       $('tabBody').innerHTML = '<div class="mute">Rebuilding the text with your answers...</div>';
       const p = await (await api('/api/pack/preview?id=' + id)).json();
@@ -401,8 +427,13 @@ function understandingTab() {
     + (u.stability ? `<div class="sec">Stability</div><p>${esc(u.stability)}</p>` : '')
     + (u.answers.length ? `<div class="sec">Your answers</div>${list(u.answers.map(a => `${a.status === 'answered' ? 'Confirmed by designer' : a.status === 'not_sure' ? 'Designer unsure' : 'Skipped'}: ${a.question}${a.status === 'answered' ? ' -> ' + (Array.isArray(a.value) ? a.value.join(', ') : a.value) : ''}`))}` : '');
 }
+const ASK_OTHER = `<label class="other">Or answer in your own words <span class="mute">(optional)</span><textarea id="askOther" maxlength="600" placeholder="Type it here if none of the choices fits. It is kept as your own answer."></textarea></label>`;
 function askControls(q) {
   const opts = q.options || [];
+  const choice = q.answer_type === 'single_choice' || q.answer_type === 'multi_choice' || q.answer_type === 'yes_no';
+  return askChoices(q, opts) + (choice ? ASK_OTHER : '');
+}
+function askChoices(q, opts) {
   if (q.answer_type === 'single_choice' || q.answer_type === 'yes_no') {
     const list2 = q.answer_type === 'yes_no' && !opts.length ? [{value: 'yes', label: 'Yes'}, {value: 'no', label: 'No'}] : opts;
     return list2.map(o => `<label class="opt"><input type="radio" name="askopt" value="${esc(o.value)}" ${o.value === q.default_guess ? 'checked' : ''}> ${esc(o.label)}${o.value === q.default_guess ? ' <span class="mute">(my guess)</span>' : ''}</label>`).join('');
@@ -411,9 +442,11 @@ function askControls(q) {
   if (q.answer_type === 'number' || q.answer_type === 'number_with_unit') return `<label>Your number${q.unit ? ' (' + esc(q.unit) + ')' : ''}<input type="text" id="askNum" placeholder="e.g. 300"></label>`;
   return `<textarea id="askTxt" placeholder="Your answer. A best guess is fine."></textarea>`;
 }
+function askTyped() { const t = document.getElementById('askOther'); return t ? t.value.trim() : ''; }
 function askValue(q) {
-  if (q.answer_type === 'single_choice' || q.answer_type === 'yes_no') { const c = document.querySelector('input[name=askopt]:checked'); return c ? c.value : null; }
-  if (q.answer_type === 'multi_choice') return [...document.querySelectorAll('input[name=askopt]:checked')].map(c => c.value);
+  const typed = askTyped();
+  if (q.answer_type === 'single_choice' || q.answer_type === 'yes_no') { const c = document.querySelector('input[name=askopt]:checked'); return typed || (c ? c.value : null); }
+  if (q.answer_type === 'multi_choice') { const v = [...document.querySelectorAll('input[name=askopt]:checked')].map(c => c.value); return typed ? [...v, typed] : v; }
   if (q.answer_type === 'number' || q.answer_type === 'number_with_unit') return $('askNum').value.trim() || null;
   return $('askTxt').value.trim() || null;
 }

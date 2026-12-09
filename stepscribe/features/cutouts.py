@@ -50,6 +50,7 @@ from stepscribe.geometry.occ_utils import (
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.properties import vec3
 from stepscribe.geometry.surfaces import cylinder_params, plane_normal_origin
+from stepscribe.ids import id_key
 from stepscribe.models.schema import Cutout, CutoutLevel, CutoutPattern, Part
 
 PROBE_MM = 0.02  # step used to test which side of a face is material
@@ -531,8 +532,12 @@ def _build(
         description="",
         warnings=warnings,
     )
+    cut.facing = axis_word(host.n)
     if notch is not None:
         cut.edge_side = _edge_side(host, notch)
+        axis_vec = host.u if cut.edge_side[1] == "u" else host.v
+        cut.opens_toward = axis_word(axis_vec if cut.edge_side[0] == "+" else -axis_vec)
+    cut.role = cutout_role(cut)  # type: ignore[assignment]
     cut.description = describe_cutout(cut)
     return cut, mouth, host
 
@@ -638,12 +643,73 @@ def level_text(lv: CutoutLevel) -> str:
     return s
 
 
+# ------------------------------------------------------------------ role and facing (T043)
+AXIS_TOL_DEG = 10.0  # a direction within this angle of an axis is "on" that axis
+GROOVE_MAX_WIDTH_MM = 2.0  # a narrow cut ...
+GROOVE_NOTCH_MIN_ASPECT = 2.0  # ... in an edge at least this much longer than wide is a groove
+GROOVE_RECESS_MIN_ASPECT = 4.0  # ... a blind recess must be this much longer than wide
+SLOT_MIN_ASPECT = 4.0  # a through cut this much longer than wide is a slot
+
+
+def axis_word(vec: tuple[float, float, float] | np.ndarray) -> str:
+    """'+X', '-Y', ... for the axis a direction is within AXIS_TOL_DEG of, else 'oblique (x, y, z)'."""
+    v = np.asarray(vec, dtype=float)
+    norm = float(np.linalg.norm(v))
+    if norm > 1e-9:
+        u = v / norm
+        i = int(np.argmax(np.abs(u)))
+        if abs(float(u[i])) >= math.cos(math.radians(AXIS_TOL_DEG)):
+            return ("+" if u[i] > 0 else "-") + "XYZ"[i]
+    return f"oblique ({v[0]:.2f}, {v[1]:.2f}, {v[2]:.2f})"
+
+
+def dimension_text(value: float) -> str:
+    """A size in mm that never rounds a real depth to 0.0: 12.3, 0.50, 'under 0.05'."""
+    if value < 0.05:
+        return "under 0.05"
+    return f"{value:.1f}" if value >= 1.0 else f"{value:.2f}"
+
+
+def cutout_role(c: Cutout) -> str:
+    """groove | notch | pocket | slot | step | opening, from the shape alone (no purpose is guessed)."""
+    first = c.levels[0]
+    narrow, long_ = sorted((first.width_mm, first.length_mm))
+    aspect = long_ / narrow if narrow > 1e-9 else math.inf
+    if c.kind == "stepped":
+        return "step"
+    if c.kind == "notch":
+        groove = narrow <= GROOVE_MAX_WIDTH_MM and aspect >= GROOVE_NOTCH_MIN_ASPECT
+        return "groove" if groove and first.shape != "polygon" else "notch"
+    if c.kind == "through":
+        return "slot" if aspect >= SLOT_MIN_ASPECT else "opening"
+    if narrow <= GROOVE_MAX_WIDTH_MM and aspect >= GROOVE_RECESS_MIN_ASPECT:
+        return "groove"
+    return "pocket"
+
+
+def role_text(c: Cutout) -> str:
+    """'groove, faces +Z, opens toward +X (part axes)' for the table; '' when nothing is known."""
+    if c.role is None:
+        return ""
+    parts: list[str] = [c.role]
+    if c.facing:
+        parts.append(f"faces {c.facing}")
+    if c.opens_toward:
+        parts.append(f"opens toward {c.opens_toward}")
+    return ", ".join(parts) + " (part axes)"
+
+
 def describe_cutout(c: Cutout) -> str:
     """The one-line description, e.g. 'Stepped cutout: 10.0×18.0 recess ↧2.0, then 10.0×6.0 THRU'."""
     lv = c.levels
     if c.kind == "notch":
         side = f", on the {c.edge_side} edge" if c.edge_side else ""
-        return f"Edge notch: {lv[0].width_mm:.1f} wide × {lv[0].length_mm:.1f} deep{side}"
+        faces = f", faces {c.facing}" if c.facing else ""
+        opens = f", opens toward {c.opens_toward}" if c.opens_toward else ""
+        return (
+            f"Edge {c.role or 'notch'}: {dimension_text(lv[0].width_mm)} wide × "
+            f"{dimension_text(lv[0].length_mm)} deep{side}{faces}{opens}"
+        )
     r = abs(lv[0].rotation_deg)
     skew = lv[0].shape != "circle" and min(r, abs(r - 90.0)) > 0.5
     rot = f" (rotated {lv[0].rotation_deg:.1f}°)" if skew else ""
@@ -737,7 +803,7 @@ def _patterns(cutouts: list[Cutout]) -> list[CutoutPattern]:
         )
         groups.setdefault(sig, []).append(c)
     out: list[CutoutPattern] = []
-    for _sig, grp in sorted(groups.items(), key=lambda kv: kv[1][0].id):
+    for _sig, grp in sorted(groups.items(), key=lambda kv: id_key(kv[1][0].id)):
         if len(grp) < 2:
             continue
         pts = np.array([c.levels[0].center_uv for c in grp])

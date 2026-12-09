@@ -179,13 +179,17 @@ def _name_for(internal: str | None, stem: str, k: int) -> str:
     return raw
 
 
-def _unique(name: str, used: set[str], suffix_sep: str = "_") -> str:
+def unique_name(name: str, used: set[str], suffix_sep: str = "_") -> str:
+    """*name*, or *name*_2, _3, ... if its lower-case form is already in *used*; the result is added to *used*."""
     base, n, cand = name, 1, name
     while cand.lower() in used:
         n += 1
         cand = f"{base}{suffix_sep}{n}"
     used.add(cand.lower())
     return cand
+
+
+_unique = unique_name
 
 
 def _matrix(offset: list[float], rotation_deg: list[float]) -> np.ndarray:
@@ -336,6 +340,13 @@ def read_step_files(
         model.dimensions += [  # what the file states about its own faces follows its parts
             replace(d, owner_key=renamed.get(d.owner_key or "", d.owner_key))
             for d in part.dimensions
+        ]
+        model.tolerances += [
+            replace(t, owner_key=renamed.get(t.owner_key or "", t.owner_key))
+            for t in part.tolerances
+        ]
+        model.datums += [
+            replace(d, owner_key=renamed.get(d.owner_key or "", d.owner_key)) for d in part.datums
         ]
         several = len(part.instances) > 1
         for rec in part.instances:

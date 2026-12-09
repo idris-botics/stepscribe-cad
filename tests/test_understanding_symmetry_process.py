@@ -111,4 +111,116 @@ def test_name_keywords_use_word_boundaries() -> None:
 def test_every_new_knowledge_number_has_a_source() -> None:
     r = rules()
     for row in r["min_wall_mm"].values():
-        assert row["source"].startswith("http")
+        # A stated basis in words (a standard, or "Design guidance, not a standard: ..."), not a TODO.
+        assert isinstance(row["source"], str) and len(row["source"]) > 30
+        assert "TODO" not in row["source"]
+
+
+# ------------------------------------------------------------------------------ T021: no process guess for bought parts
+def _process_of(analyses, name: str) -> str:  # type: ignore[no-untyped-def]
+    report = analyses("mini_mobile_manipulator").report
+    part = next(p for p in report.parts if p.name == name)
+    assert part.understanding is not None
+    return part.understanding.process.ranked[0].label
+
+
+def test_a_bearing_is_bought_not_laser_cut(analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.understanding.describe import understanding_markdown
+
+    assert _process_of(analyses, "Bearing608") == "purchased"
+    report = analyses("mini_mobile_manipulator").report
+    bearing = next(p for p in report.parts if p.name == "Bearing608")
+    assert bearing.understanding is not None
+    assert [h.label for h in bearing.understanding.process.ranked] == [
+        "purchased"
+    ]  # no other guess is left
+    assert (
+        "laser"
+        not in understanding_markdown(report).split("Bearing608")[1].split("PRT0")[0].lower()
+    )
+
+
+def test_a_round_shaft_is_turned_not_laser_cut(analyses) -> None:  # type: ignore[no-untyped-def]
+    assert _process_of(analyses, "ShaftA") == "cnc_turned"
+    assert _process_of(analyses, "Axle") == "cnc_turned"
+
+
+def test_a_flat_arm_part_is_still_laser_or_waterjet(analyses) -> None:  # type: ignore[no-untyped-def]
+    assert (
+        _process_of(analyses, "ArmLink1") == "laser_or_waterjet"
+    )  # the guard: flat parts are unchanged
+    assert _process_of(analyses, "mini_mobile_manipulator_5") == "laser_or_waterjet"
+
+
+def test_the_process_sentences_read_as_sentences(analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.understanding.describe import process_line, understanding_sentences
+
+    report = analyses("mini_mobile_manipulator").report
+    lines = [ln for p in report.parts for ln in understanding_sentences(p)]
+    text = " ".join(lines)
+    assert "made by purchased" not in text and "made by fdm 3d printed" not in text
+    assert "Likely bought, not made" in text
+    assert "Likely made by FDM 3D printing" in text
+    assert process_line("purchased", "0.60") == "Likely bought, not made (0.60)."
+    assert process_line("cnc_milled", "0.5") == "Likely made by CNC milling (0.5)."
+
+
+def test_a_camel_case_name_is_split_into_words() -> None:
+    """The split wrote two control characters where it meant the two letters, so LaserCut lost its 'r'."""
+    hits = name_hits("LaserCutPlate", rules())
+    assert hits.get("laser_or_waterjet") == "laser"
+
+
+# ---------------------------------------------------------------- T015 / D5: symmetry is worded as what was tested
+def _text(tmp_path, name, shape) -> str:  # type: ignore[no-untyped-def]
+    from build123d import export_step
+
+    from stepscribe.analysis import AnalyzeOptions
+    from stepscribe.api import analyze_full
+
+    path = tmp_path / f"{name}.step"
+    export_step(shape, str(path))
+    u = analyze_full(path, AnalyzeOptions()).report.parts[0].understanding
+    assert u is not None
+    return u.symmetry.description
+
+
+def _disc_with(n_holes, tmp_path, name, radius=20.0):  # type: ignore[no-untyped-def]
+    import math
+
+    from build123d import Cylinder, Pos
+
+    disc = Cylinder(30, 6)
+    for k in range(n_holes):
+        a = 2 * math.pi * k / n_holes
+        disc = disc - Pos(radius * math.cos(a), radius * math.sin(a), 0) * Cylinder(1.5, 8)
+    return _text(tmp_path, name, disc)
+
+
+def test_a_plain_cylinder_is_axisymmetric(analyses) -> None:  # type: ignore[no-untyped-def]
+    d = analyses("plain_shaft").parts[0].part.understanding.symmetry.description
+    assert "axisymmetric about" in d and "24-fold" not in d
+
+
+def test_a_fold_at_the_search_limit_says_at_least(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    text = _disc_with(48, tmp_path, "notched48")  # more folds than the search tries
+    assert "at least" in text and "-fold" in text and "axisymmetric" not in text
+
+
+def test_a_three_fold_part_is_exact(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    text = _disc_with(3, tmp_path, "three_holes")
+    assert "3-fold rotational symmetry" in text and "at least 3-fold" not in text
+
+
+def test_mirror_planes_say_at_least(analyses) -> None:  # type: ignore[no-untyped-def]
+    assert "at least 1 mirror plane(s)" in _sym(analyses, "symmetric_bracket").description
+    assert "at least 3 mirror plane(s)" in _sym(analyses, "nema17_plate").description
+
+
+def test_the_turned_signal_uses_the_same_words(analyses) -> None:  # type: ignore[no-untyped-def]
+    from stepscribe.understanding.symmetry import rotation_phrase
+
+    rot = {"axis": {"direction": {"x": 0.0, "y": 0.0, "z": 1.0}}, "fold": 24, "continuous": True}
+    assert rotation_phrase(rot) == "axisymmetric about Z"
+    assert rotation_phrase({"fold": 20, "at_least": True}) == "at least 20-fold rotational symmetry"
+    assert rotation_phrase({"fold": 6}) == "6-fold rotational symmetry"

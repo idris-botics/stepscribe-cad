@@ -4,36 +4,51 @@ on:
   push:
     tags: ["v*"]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read  # to look up the CI run of the tagged commit
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0
+      # Only a push or manual (workflow_dispatch) run of ci.yml has the full matrix; its macOS test and robot jobs must have
+      # run and succeeded (not skipped). See scripts/check_ci_gate.py.
+      - name: The tagged commit has a full-matrix CI run with every macOS job successful
+        run: python scripts/check_ci_gate.py "$GITHUB_SHA"
       - run: python -m pip install -e ".[dev,mcp,llm]"
       - run: ruff check .
+      - run: ruff format --check .
       - run: mypy stepscribe
       - run: python scripts/sync_skills.py --check
       - run: python scripts/check_release.py --tag "${GITHUB_REF_NAME}"
-      - run: xvfb-run -a pytest -q -p no:cacheprovider --junitxml=junit.xml
-      - run: python scripts/check_skips.py junit.xml
+      - run: xvfb-run -a pytest -q -p no:cacheprovider -o faulthandler_timeout=900 --junitxml=junit.xml
+      - run: python scripts/check_skips.py junit.xml --require-picture-tests
 
   build:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # longest observed 13 s (three past releases); 3x is under the 15 minute floor
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
       - run: python -m pip install build
       - run: python -m build
       - run: python scripts/sync_skills.py
       - run: python scripts/check_release.py --tag "${GITHUB_REF_NAME}" --dist dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: dist
           path: dist/
@@ -41,28 +56,33 @@ jobs:
   publish-pypi:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # longest observed 31 s
     environment: pypi
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: dist
           path: dist/
       - name: Keep only the wheel and sdist for PyPI
         run: rm -f dist/stepscribe-skill.zip
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
 
   github-release:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # longest observed 9 s
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: dist
           path: dist/
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3.0.4
         with:
           files: dist/*
+          # a candidate (v2.2.0rc1, also a, b and dev tags) is a pre-release, so it is not shown as the latest release;
+          # PyPI reads the same from the version number itself
+          prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'a') || contains(github.ref_name, 'b') || contains(github.ref_name, 'dev') }}

@@ -16,6 +16,7 @@ import numpy as np
 
 from stepscribe.features.hole_standards import load_table
 from stepscribe.geometry.occ_utils import canonical_dir
+from stepscribe.ids import id_key
 from stepscribe.models.schema import (
     Evidence,
     Hypothesis,
@@ -25,6 +26,7 @@ from stepscribe.models.schema import (
     SymmetryInfo,
 )
 from stepscribe.understanding.aag import AAG, FaceAttr, angle_deg, parallel
+from stepscribe.understanding.symmetry import rotation_phrase
 
 PROCESSES = [
     "sheet_metal",
@@ -41,6 +43,11 @@ PROCESSES = [
 
 def rules() -> dict[str, Any]:
     return load_table("process_rules.yaml")
+
+
+def _bought(part: Part) -> bool:
+    """A part recognised as hardware, even from its name alone: bought, not made, so no process is guessed."""
+    return part.likely_purchased_hardware or part.hardware_guess is not None
 
 
 @dataclass
@@ -170,11 +177,14 @@ def compute_signals(
                     "axisymmetric",
                     1.0,
                     [],
-                    f"{rot['fold']}-fold rotational symmetry with {100 * frac:.0f}% of the area on coaxial faces",
+                    f"{rotation_phrase(rot)} with {100 * frac:.0f}% of the area on coaxial faces",
                 )
             break
     axes = access_axes(part, aag)
     turned = "axisymmetric" in out
+    if turned and part.shape_class.label not in ("plate", "disc", "sheet_metal"):
+        # a round bar has a constant section too, but it is turned (or cut from bar), not laser cut from a sheet
+        out.pop("profile_extrusion", None)
     if not turned and len(axes) <= int(thr["access_axes_max"]) and part.topology.faces > 6:
         out["tool_accessible"] = Signal(
             "tool_accessible", 1.0, [], f"all features reachable from {len(axes)} direction(s)"
@@ -203,7 +213,9 @@ def compute_signals(
         ):
             radiused.append(a)
     if sharp:
-        ids = sorted({aag.attrs[e.a].id for e in sharp} | {aag.attrs[e.b].id for e in sharp})
+        ids = sorted(
+            {aag.attrs[e.a].id for e in sharp} | {aag.attrs[e.b].id for e in sharp}, key=id_key
+        )
         out["sharp_vertical_internal_corners"] = Signal(
             "sharp_vertical_internal_corners",
             1.0,
@@ -218,7 +230,7 @@ def compute_signals(
         )
         and not turned
     ):
-        ids = sorted({aag.attrs[e.a].id for e in aag.edges if e.kind == "concave"})
+        ids = sorted({aag.attrs[e.a].id for e in aag.edges if e.kind == "concave"}, key=id_key)
         out["sharp_internal_corners"] = Signal(
             "sharp_internal_corners", 1.0, ids[:6], "sharp concave edges between flat faces"
         )
@@ -275,7 +287,7 @@ def compute_signals(
         out["extrusion_tag"] = Signal(
             "extrusion_tag", 1.0, [], "constant-section extrusion profile"
         )
-    if part.likely_purchased_hardware:
+    if _bought(part):
         out["hardware"] = Signal(
             "hardware", 1.0, [], f"recognised as hardware ({part.hardware_guess})"
         )
@@ -324,7 +336,7 @@ def _has_word(text: str, word: str) -> bool:
 def name_hits(name: str, r: dict[str, Any]) -> dict[str, str]:
     import re
 
-    low = re.sub(r"([a-z])([A-Z])", r" ", name).lower()
+    low = re.sub(r"([a-z])([A-Z])", r"\1 \2", name).lower()
     low = re.sub(r"[_\-.]+", " ", low)
     hits: dict[str, str] = {}
     for proc, words in r["name_keywords"].items():
@@ -427,8 +439,16 @@ def infer_process(
             ranked=[Hypothesis(label="unknown", confidence=0.0, evidence=[ev])], source="inferred"
         )
     signals = compute_signals(part, aag, structural, sym, r)
-    hits = name_hits(part.name, r)
     k = float(r["confidence_k"])
+    if _bought(part) and "hardware" in signals:  # bought, not made: that is the whole answer
+        hw = signals["hardware"]
+        w = float(r["weights"]["purchased"]["hardware"])
+        ev = Evidence(code="signal:hardware", refs=hw.refs, weight=w, text=hw.text)
+        return ProcessGuess(
+            ranked=[Hypothesis(label="purchased", confidence=round(w / (w + k), 3), evidence=[ev])],
+            source="inferred",
+        )
+    hits = name_hits(part.name, r)
     ranked: list[Hypothesis] = []
     for proc in PROCESSES:
         w = r["weights"].get(proc, {})
@@ -459,7 +479,7 @@ def infer_process(
             proc == "fdm_3d_printed"
             and score <= 0
             and part.topology.faces > 12
-            and not part.likely_purchased_hardware
+            and not _bought(part)
         ):
             score = float(r["fallback_floor"])
             evidence.append(

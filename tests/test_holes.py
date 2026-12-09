@@ -109,3 +109,33 @@ def test_results_invariant_under_rigid_transform() -> None:
     assert [round(h.edge_distance_mm or 0, 3) for h in a] == [
         round(h.edge_distance_mm or 0, 3) for h in b
     ]
+
+
+# ------------------------------------------------------------------------------ T014: a blind hole is not a clearance hole
+def test_a_blind_hole_has_no_clearance_match() -> None:
+    blind = match_standards(22.0, None, is_through=False)
+    assert not any(m.fit.startswith("clearance") for m in blind)
+    through = match_standards(22.0, None, is_through=True)
+    assert any(m.designation == "M20" and m.fit == "clearance_normal" for m in through)
+
+
+def test_a_counterbored_blind_hole_keeps_its_clearance_match() -> None:
+    """A counterbore says a screw head sits in it; keep it simple and keep the reading."""
+    kept = match_standards(3.4, 6.5, is_through=False)
+    assert any(m.fit.startswith("clearance") for m in kept)
+
+
+def test_tap_drill_matches_survive_on_blind_holes() -> None:
+    blind = match_standards(2.5, None, is_through=False)
+    assert any(m.designation == "M3" and m.fit == "tap_drill" for m in blind)
+
+
+def test_blind_bearing_seats_are_not_clearance_holes(analyses) -> None:  # type: ignore[no-untyped-def]
+    report = analyses("mini_mobile_manipulator").report
+    chassis = next(p for p in report.parts if p.name == "Chassis")
+    assert not any("clearance" in t.label.lower() for t in chassis.semantic_tags), [
+        t.label for t in chassis.semantic_tags
+    ]
+    for hole in chassis.holes:
+        if not hole.is_through:
+            assert not any(m.fit.startswith("clearance") for m in hole.standard_matches), hole.id

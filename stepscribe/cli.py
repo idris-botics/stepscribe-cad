@@ -8,7 +8,7 @@ import json
 import sys
 import tempfile
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 from rich.console import Console
@@ -18,13 +18,13 @@ from rich.table import Table
 
 from stepscribe import __version__, config, envcheck, limits, timings
 from stepscribe import cache as cache_mod
-from stepscribe.analysis import AnalyzeOptions
-from stepscribe.batch import Job, options_dict, run_jobs, write_index
 from stepscribe.errors import FriendlyGroup
-from stepscribe.geometry.occ_utils import occt_version
 from stepscribe.io.discovery import find_step_files
-from stepscribe.io.multi import InputError, InputLimits, expand_inputs
+from stepscribe.io.step_text import non_utf8_warning
 from stepscribe.progress import Progress as Progress_
+
+if TYPE_CHECKING:
+    from stepscribe.analysis import AnalyzeOptions
 
 app = typer.Typer(
     add_completion=False,
@@ -106,6 +106,8 @@ def _options(
     pivot_min_diameter: float | None = None,
     pivot_min_length_ratio: float | None = None,
 ) -> AnalyzeOptions:
+    from stepscribe.analysis import AnalyzeOptions
+
     return AnalyzeOptions(
         density=density,
         material=material,
@@ -132,11 +134,16 @@ def _run(
     timeout_s: int,
     combine: str | None = None,
 ) -> list[dict[str, Any]]:
+    from stepscribe.batch import Job, output_names, run_jobs
+
     envcheck.check_occt()  # one clear line if OpenCASCADE is the wrong version
     for f in files:
         warning = limits.large_file_warning(f.stat().st_size)
         if warning:
             typer.echo(f"warning: {f.name}: {warning}", err=True)
+        text_warning = non_utf8_warning(f)
+        if text_warning:
+            typer.echo(f"warning: {f.name}: {text_warning}", err=True)
     if combine is not None:  # one job for all the files: they become one assembly
         todo = [
             Job(
@@ -148,7 +155,11 @@ def _run(
         ]
         timeout_s *= len(files)
     else:
-        todo = [Job(path=str(f), **jobs_tpl) for f in files]
+        names = output_names(files)
+        for f in files:
+            if f in names:
+                typer.echo(f"{f.name}: written as {names[f]} (another input has the same name)")
+        todo = [Job(path=str(f), out_name=names.get(f), **jobs_tpl) for f in files]
     results: list[dict[str, Any]] = []
     if len(todo) > 1:
         with Progress(
@@ -183,8 +194,21 @@ def _run(
 
 def _summary(results: list[dict[str, Any]]) -> None:
     table = Table(title="stepscribe summary")
-    for col in ("file", "parts", "holes", "joints", "relations", "mass g", "warnings", "status"):
-        table.add_column(col)
+    columns = (
+        "file",
+        "parts",
+        "holes",
+        "fastener joints",
+        "moving joints",
+        "relations",
+        "mass g",
+        "warnings",
+        "status",
+    )
+    for col in columns:
+        table.add_column(
+            col, overflow="fold"
+        )  # a narrow terminal wraps a name instead of cutting it off
     for r in results:
         status = r["status"] if r["status"] == "ok" else f"[red]{r['status']}[/red]"
         table.add_row(
@@ -192,20 +216,38 @@ def _summary(results: list[dict[str, Any]]) -> None:
             str(r["parts"]),
             str(r["holes"]),
             str(r["joints"]),
+            str(r.get("moving_joints", 0)),
             str(r["relations"]),
             "-" if r["mass_g"] is None else str(r["mass_g"]),
             str(r["warnings"]),
             status,
         )
     console.print(table)
+    if any(r["status"] == "ok" for r in results) and all(r["mass_g"] is None for r in results):
+        console.print(
+            "mass unknown: pass --material (for example --material alu) or set material: in design_context.yaml"
+        )
     for r in results:
         for e in r["errors"]:
             console.print(f"[red]{Path(r['file']).name}:[/red] {e}")
 
 
-def _image_params(images: str, max_side: int, no_images: bool) -> tuple[bool, dict[str, Any]]:
-    """(render images at all, the export() parameters for --images); basic adds nothing."""
-    from stepscribe.render.extra_images import IMAGE_SETS
+def _image_params(
+    images: str, max_side: int, no_images: bool, include: str | None = None
+) -> tuple[bool, dict[str, Any]]:
+    """(render images at all, the export() parameters for --images or --include); basic adds nothing."""
+    from stepscribe.render.extra_images import IMAGE_SETS, custom_set, parse_groups
+
+    if include is not None:
+        try:
+            groups = parse_groups(include)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--include") from None
+        if not groups:  # "none": no pictures
+            return False, {}
+        return not no_images, (
+            {"image_set": custom_set(groups), "image_max_side": max_side} if not no_images else {}
+        )
 
     if images not in IMAGE_SETS:
         raise typer.BadParameter(f"must be one of {', '.join(IMAGE_SETS)}", param_hint="--images")
@@ -215,13 +257,31 @@ def _image_params(images: str, max_side: int, no_images: bool) -> tuple[bool, di
     return on, {}
 
 
-def _mesh_params(meshes: bool, max_triangles: int, visual_cap: int | None) -> dict[str, Any]:
+def _mesh_params(
+    meshes: bool, max_triangles: int, visual_cap: int | None, collision: str = "single"
+) -> dict[str, Any]:
     """The export() parameters for --meshes (empty when off, so default runs are unchanged)."""
+    from stepscribe.pack import decompose
+    from stepscribe.pack.meshes import COLLISION_MODES
+
+    if collision not in COLLISION_MODES:
+        raise typer.BadParameter(
+            f"must be one of {', '.join(COLLISION_MODES)}", param_hint="--collision"
+        )
+    if collision == "decompose":
+        if not meshes:
+            raise typer.BadParameter("decompose needs --meshes", param_hint="--collision")
+        if not decompose.available():
+            raise typer.BadParameter(
+                f"decompose needs the optional extra: {decompose.INSTALL}", param_hint="--collision"
+            )
     if not meshes:
         return {}
     out: dict[str, Any] = {"meshes": True, "mesh_max_triangles": max_triangles}
     if visual_cap is not None:
         out["mesh_visual_max_triangles"] = visual_cap
+    if collision != "single":
+        out["mesh_collision"] = collision
     return out
 
 
@@ -264,6 +324,13 @@ def pack(
             help="Image set: none, basic (the default: today's views), standard (adds a hole map, a three-view drawing and a weak-spot overlay per part) or full.",
         ),
     ] = "basic",
+    include: Annotated[
+        str | None,
+        typer.Option(
+            "--include",
+            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, details, inside, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
+        ),
+    ] = None,
     image_max_side: Annotated[
         int,
         typer.Option(
@@ -307,6 +374,13 @@ def pack(
             help="Most triangles in one link's visual mesh, by coarser tessellation. Default: no cap.",
         ),
     ] = None,
+    collision: Annotated[
+        str,
+        typer.Option(
+            "--collision",
+            help="With --meshes: single (default, one collision mesh per link) or decompose (several convex pieces per link; needs stepscribe-cad[collision]; slow).",
+        ),
+    ] = "single",
     debug_graphs: Annotated[
         bool, typer.Option("--debug-graphs", help="Also write data/aag_<part>.json.")
     ] = False,
@@ -353,6 +427,8 @@ def pack(
     Several files, or a zip, become one assembly in one pack; each file keeps its own coordinates.
     A folder alone gives one pack per file unless --combine is given.
     """
+    from stepscribe.batch import options_dict, write_index
+
     work = tempfile.TemporaryDirectory(prefix="stepscribe_in_")
     try:
         files, combined, folder_alone = _pack_inputs(paths, combine, Path(work.name))
@@ -373,7 +449,7 @@ def pack(
             pivot_min_length_ratio=pivot_min_length_ratio,
         )
         _declare_process(opts, process)
-        images_on, image_export = _image_params(images, image_max_side, no_images)
+        images_on, image_export = _image_params(images, image_max_side, no_images, include)
         tpl = {
             "out_dir": str(out),
             "mode": "pack",
@@ -382,7 +458,7 @@ def pack(
             "budget_tokens": budget_tokens,
             "images": images_on,
             "export": {
-                **_mesh_params(meshes, mesh_max_triangles, visual_triangle_cap),
+                **_mesh_params(meshes, mesh_max_triangles, visual_triangle_cap, collision),
                 **image_export,
             },
         }
@@ -404,6 +480,8 @@ def _pack_inputs(
 ) -> tuple[list[Path], str | None, bool]:
     """The STEP files to process, the name of the combined model (None: one pack per file) and
     whether the input was a single folder of independent files."""
+    from stepscribe.io.multi import InputError, InputLimits, expand_inputs
+
     folder_alone = len(paths) == 1 and paths[0].is_dir() and not combine
     try:
         files = (
@@ -446,6 +524,13 @@ def export(
             help="Image set: none, basic (the default: today's views), standard (adds a hole map, a three-view drawing and a weak-spot overlay per part) or full.",
         ),
     ] = "basic",
+    include: Annotated[
+        str | None,
+        typer.Option(
+            "--include",
+            help="Choose what to make instead of --images: a comma list of dimensions, holes, features, details, inside, sections, thickness, weak, assembly (or none). The overview pictures are always drawn; only the chosen groups are added. 'dimensions' is the three-view drawing and the Dimensions section of each part file.",
+        ),
+    ] = None,
     image_max_side: Annotated[
         int,
         typer.Option(
@@ -513,11 +598,25 @@ def export(
             help="Most triangles in one link's visual mesh, by coarser tessellation. Default: no cap.",
         ),
     ] = None,
+    collision: Annotated[
+        str,
+        typer.Option(
+            "--collision",
+            help="With --meshes: single (default, one collision mesh per link) or decompose (several convex pieces per link; needs stepscribe-cad[collision]; slow).",
+        ),
+    ] = "single",
     timings_flag: Annotated[
         bool,
         typer.Option(
             "--timings",
             help="Also write data/timings.json: time per stage and per part (not when the export is reused). Results are unchanged.",
+        ),
+    ] = False,
+    no_cache: Annotated[
+        bool,
+        typer.Option(
+            "--no-cache",
+            help="Do not reuse an earlier export of the same inputs: analyse again and write it again (the result is the same).",
         ),
     ] = False,
     jobs: Annotated[int, typer.Option(help="Parallel workers for folders.")] = 1,
@@ -528,6 +627,7 @@ def export(
     no_timestamp: Annotated[bool, typer.Option("--no-timestamp")] = False,
 ) -> None:
     """Write a portable export: FULL, COMPACT and SMALL Markdown, a chat bundle and a zip."""
+    from stepscribe.batch import options_dict
     from stepscribe.exporter import load_result
     from stepscribe.exporter import write_index as write_export_index
 
@@ -552,7 +652,7 @@ def export(
         pivot_min_length_ratio=pivot_min_length_ratio,
     )
     _declare_process(opts, process)
-    images_on, image_export = _image_params(images, image_max_side, no_images)
+    images_on, image_export = _image_params(images, image_max_side, no_images, include)
     tpl = {
         "out_dir": str(out),
         "mode": "export",
@@ -560,6 +660,7 @@ def export(
         "context_file": str(context) if context else None,
         "budget_tokens": 0,
         "images": images_on,
+        "no_cache": no_cache,
         "export": {
             "small_budget_tokens": small_budget_tokens,
             "compact_budget_tokens": compact_budget_tokens,
@@ -567,7 +668,7 @@ def export(
             "chat_max_mb": chat_max_mb,
             "embed_images": embed_images,
             "make_zip": not no_zip,
-            **_mesh_params(meshes, mesh_max_triangles, visual_triangle_cap),
+            **_mesh_params(meshes, mesh_max_triangles, visual_triangle_cap, collision),
             **image_export,
         },
     }
@@ -576,8 +677,11 @@ def export(
     exported = [r for r in (load_result(r["pack"]) for r in results if r["pack"]) if r]
     if path.is_dir() and exported:
         console.print(f"Index written to {write_export_index(exported, out)}")
+    reused = {str(x["pack"]) for x in results if x.get("reused")}
     for r in exported:
-        console.print(f"Export written to {r.folder}" + (" (reused)" if r.cached else ""))
+        console.print(
+            f"Export written to {r.folder}" + (" (reused)" if str(r.folder) in reused else "")
+        )
     if any(r["status"] != "ok" for r in results):
         raise typer.Exit(1)
 
@@ -594,6 +698,8 @@ def analyze(
     no_timestamp: Annotated[bool, typer.Option("--no-timestamp")] = False,
 ) -> None:
     """Write report.json only (no Markdown, no images)."""
+    from stepscribe.batch import options_dict
+
     files = find_step_files(path)
     if not files:
         console.print("[red]No .step/.stp files found.[/red]")
@@ -611,6 +717,41 @@ def analyze(
     _summary(results)
     if any(r["status"] != "ok" for r in results):
         raise typer.Exit(1)
+
+
+@app.command()
+def diff(
+    old: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, help="The earlier STEP file.")
+    ],
+    new: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="The later STEP file.")],
+    material: Annotated[
+        str | None, typer.Option(help="Material keyword (lets the total mass be compared).")
+    ] = None,
+    density: Annotated[float | None, typer.Option(help="Density in g/cm3.")] = None,
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Also write the text to this file.")
+    ] = None,
+) -> None:
+    """Say what changed between two versions of a design: parts, holes, positions, quantities, joints, weak spots, mass."""
+    from stepscribe.api import analyze_full
+    from stepscribe.compare.describe import describe_text
+
+    opts = _options(material, density, "+Z", "-Y", False, config.FLOAT_PRECISION, True, False)
+    reports = []
+    for path in (old, new):
+        report = cache_mod.load_report(path, opts)  # an earlier export or MCP analysis of this file
+        if report is None:
+            with console.status(f"analysing {path.name}..."):
+                report = analyze_full(path, opts).report
+        if report.errors or not report.parts:
+            console.print(f"[red]{path.name} could not be read as a STEP file.[/red]")
+            raise typer.Exit(2)
+        reports.append(report)
+    text = describe_text(reports[0], reports[1])
+    typer.echo(text)
+    if out is not None:
+        out.write_text(text + "\n", encoding="utf-8", newline="\n")
 
 
 @app.command("init-context")
@@ -665,6 +806,46 @@ def doctor(
     else:
         typer.echo(doctor_mod.format_report(checks))
     if any(c.level == "fail" for c in checks):
+        raise typer.Exit(1)
+
+
+@app.command("verify")
+def verify(
+    path: Annotated[
+        Path,
+        typer.Argument(exists=True, help="A pack or export folder, or a report.json."),
+    ],
+    json_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--json",
+            help="Also write the results to this file (for example data/verification.json).",
+        ),
+    ] = None,
+) -> None:
+    """Run internal consistency checks on a finished result: IDs, references, masses, inertia, the URDF tree.
+
+    A check finds a contradiction inside the result or it does not. Passing does not show that the result
+    matches your CAD system. Exit 1 when a check fails.
+    """
+    from stepscribe.verify import NOTE, run_checks
+
+    try:
+        results = run_checks(path)
+    except (FileNotFoundError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"Internal consistency checks for {path}")
+    for r in results:
+        typer.echo(f"{r.status.upper().replace('_', ' '):<15} {r.title}: {r.detail}")
+    typer.echo(NOTE)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(
+            json.dumps({"checks": [r.as_dict() for r in results], "note": NOTE}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    if any(r.status == "fail" for r in results):
         raise typer.Exit(1)
 
 
@@ -778,13 +959,17 @@ def compare_robot(
 @app.command()
 def version() -> None:
     """Print the stepscribe and OpenCASCADE versions."""
+    from stepscribe.geometry.occ_utils import occt_version
+
     console.print(f"stepscribe {__version__} (OpenCASCADE via cadquery-ocp {occt_version()})")
 
 
 @app.command()
 def render(
     path: Annotated[Path, typer.Argument(exists=True)],
-    view: Annotated[str, typer.Option(help="iso|front|top|right|exploded")] = "iso",
+    view: Annotated[
+        str, typer.Option(help="iso|front|top|right|bottom|back|left|under|inside|exploded")
+    ] = "iso",
     part: Annotated[str | None, typer.Option(help="Part ID, e.g. PRT001")] = None,
     highlight: Annotated[str | None, typer.Option(help="Comma-separated IDs to highlight")] = None,
     out: Annotated[Path, typer.Option("--out", "-o")] = Path("render.png"),
@@ -943,7 +1128,11 @@ def answer(
         str | None, typer.Option("--id", help="Question ID, e.g. QD4A1E6.")
     ] = None,
     value: Annotated[
-        str | None, typer.Option("--value", help="The answer (a, b for several).")
+        str | None,
+        typer.Option(
+            "--value",
+            help="The answer (a, b for several), or your own words if no choice fits.",
+        ),
     ] = None,
     note: Annotated[
         str | None, typer.Option("--note", help="A remark kept with the answer.")
@@ -1133,7 +1322,7 @@ def mcp(
         float, typer.Option(help="Size the result cache is trimmed to, in GB.")
     ] = cache_mod.DEFAULT_MAX_GB,
 ) -> None:
-    """Run the read-only MCP server over stdio (needs: pip install stepscribe-cad[mcp])."""
+    """Run the MCP server over stdio (the analysis tools only read your files; export_pack writes the export next to the STEP file). Needs: pip install "stepscribe-cad\\[mcp]"."""
     from stepscribe.mcp.server import main
     from stepscribe.runner import RUNNER
 
@@ -1169,6 +1358,7 @@ def _llm_pack(path: Path, vision: bool) -> tuple[str, list[Path], Any]:
     """Build a pack in a temp folder; returns (context_pack.md text, images, report)."""
     import tempfile
 
+    from stepscribe.analysis import AnalyzeOptions
     from stepscribe.api import build_context_pack
     from stepscribe.models.schema import Report
 

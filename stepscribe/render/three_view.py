@@ -22,14 +22,15 @@ def three_views(
     up: str,
     front: str,
     max_side: int,
+    views: tuple[str, str, str] = ("front", "right", "top"),
 ) -> Image.Image:
-    """Front, top and right orthographic views with the overall sizes drawn, on one sheet."""
+    """Three orthographic views with the overall sizes drawn, on one sheet (front, right and top by default)."""
     item = _item(part, geom)
     sheet_w, sheet_h = _size(max_side)
     cell_w, cell_h = sheet_w // 2, sheet_h // 2
     bounds = scene_bounds([item])
     sheet = Image.new("RGB", (sheet_w, sheet_h), (255, 255, 255))
-    for k, view in enumerate(("front", "right", "top")):
+    for k, view in enumerate(views):
         # the dimension lines grow the canvas to the right and below; leave room for them
         render_size = (cell_w - 130, cell_h - 80)
         cam = standard_camera(view, [item], up, front, render_size[0] / render_size[1])

@@ -1,0 +1,3 @@
+# Vulnerabilities pip-audit may ignore. One per line:
+#   ID | reason: why it does not apply here | expires: YYYY-MM-DD
+# An entry without a reason or with a date in the past fails CI (scripts/audit_gate.py).

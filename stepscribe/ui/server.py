@@ -30,6 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from queue import Empty as QueueEmpty
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -62,6 +63,11 @@ CSP = (
     "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
 )
 MAX_JSON_BYTES = 1 << 20
+# A reply sent while the request body is still unread must not be followed by a close with those bytes in the
+# socket: Windows then resets the connection and the client loses the reply (WinError 10053). The server reads what
+# the client declared it would send, up to this much and for this long, before it closes (RFC 9112, "lingering close").
+LINGER_MAX_BYTES = 4 << 20
+LINGER_SECONDS = 2.0
 # image tags and download links cannot send headers, so these accept ?t=<token> as well
 QUERY_TOKEN_PATHS = ("/files/", "/api/render", "/api/zip", "/api/pack/download")
 
@@ -198,7 +204,7 @@ class App:
             while not state.done:
                 try:
                     msg = queue.get(timeout=0.5)
-                except Exception:  # noqa: BLE001 - queue.Empty
+                except QueueEmpty:
                     if not proc.is_alive() and queue.empty():
                         state.error = state.error or "the analysis process stopped unexpectedly"
                         state.done = True
@@ -222,6 +228,11 @@ class App:
                     state.error_log = msg.get("log")
                     state.error_saved = msg.get("saved")
                     state.done = True
+        except Exception as exc:  # noqa: BLE001 - the page shows it; a broken queue must not look like "still running"
+            state.error = (
+                state.error or f"the analysis could not be followed: {type(exc).__name__}: {exc}"
+            )
+            state.done = True
         finally:
             if not released:
                 RUNNER.release()  # the interview session that may follow is light
@@ -274,8 +285,10 @@ class App:
             s.cmd_q.put(payload)
             try:
                 return dict(s.reply_q.get(timeout=timeout))
-            except Exception:  # noqa: BLE001 - queue.Empty
+            except QueueEmpty:
                 return {"error": "the session did not answer in time"}
+            except Exception as exc:  # noqa: BLE001 - say what failed instead of calling it a timeout
+                return {"error": f"the session failed: {type(exc).__name__}"}
 
     # ----------------------------------------------------------- housekeeping
     def prune(self) -> None:
@@ -366,6 +379,22 @@ def _content_type(handler: BaseHTTPRequestHandler) -> str:
     return handler.headers.get("Content-Type", "").split(";")[0].strip().lower()
 
 
+class _Counted:
+    """A request reader that counts the body bytes the handler took (the headers were read before it is put in place)."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.count = 0
+
+    def read(self, size: int = -1) -> bytes:
+        data: bytes = self.inner.read(size)
+        self.count += len(data)
+        return data
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+
 def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     """Request handler class bound to *app*."""
 
@@ -436,22 +465,46 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self.close_connection = True  # the unread body must not be parsed as a request
             _json(self, {"error": str(e)}, e.status)
 
-        def _run(self, handler: Any, post: bool) -> None:
-            url = self._guarded(post)
-            if url is None:
+        def _linger(self, reader: Any, consumed: int) -> None:
+            """Read the part of the declared request body the handler left, so the close is not a reset."""
+            raw = self.headers.get("Content-Length", "").strip()
+            left = min(int(raw), LINGER_MAX_BYTES) - consumed if raw.isdigit() else 0
+            if left <= 0:
                 return
             try:
-                handler(url)
-            except BadRequest as e:
-                self._fail(e)
-            except (BrokenPipeError, ConnectionResetError):
-                self.close_connection = True
-            except Exception:  # noqa: BLE001 - never leak a traceback to the client
-                self.close_connection = True
+                self.connection.settimeout(LINGER_SECONDS)
+                while left > 0:
+                    chunk = reader.read1(min(left, 1 << 16))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
+            except (OSError, ValueError):
+                pass  # a slow or gone client: close anyway
+
+        def _run(self, handler: Any, post: bool) -> None:
+            reader = self.rfile
+            counted = _Counted(reader)
+            if post:
+                self.rfile = counted  # type: ignore[assignment]
+            try:
+                url = self._guarded(post)
+                if url is None:
+                    return
                 try:
-                    _json(self, {"error": "internal error"}, 500)
-                except OSError:
-                    pass
+                    handler(url)
+                except BadRequest as e:
+                    self._fail(e)
+                except (BrokenPipeError, ConnectionResetError):
+                    self.close_connection = True
+                except Exception:  # noqa: BLE001 - never leak a traceback to the client
+                    self.close_connection = True
+                    try:
+                        _json(self, {"error": "internal error"}, 500)
+                    except OSError:
+                        pass
+            finally:
+                if post:
+                    self._linger(reader, counted.count)
 
         def _read_json(self) -> dict[str, Any]:
             length = self._content_length()

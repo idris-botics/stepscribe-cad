@@ -46,20 +46,30 @@ def _key(path: Path, options: AnalyzeOptions) -> str:
     return cache.cache_key(path, options)
 
 
-def _need_report(path: str) -> Report:
-    """The cached report of *path*; never analyses. Raises NotAnalysed with the way forward."""
+INLINE_ANALYSIS_MAX_S = (
+    20.0  # a tool that needs the geometry analyses a file inline only if it should take less
+)
+
+
+def _not_analysed(p: Path) -> NotAnalysed:
+    """The one message every tool gives for a file that has not been analysed yet."""
     from stepscribe.jobs import initial_eta_s
 
+    eta = max(1, int(initial_eta_s(p)))
+    return NotAnalysed(
+        f"{p.name} has not been analysed yet. Call start_analysis with this path, poll "
+        f"get_job_status until it reports done (about {eta} s), then ask again."
+    )
+
+
+def _need_report(path: str) -> Report:
+    """The cached report of *path*; never analyses. Raises NotAnalysed with the way forward."""
     p = Path(path)
     if not p.is_file():
         raise ValueError(f"file not found: {path}")
     report = cache.load_report(p, AnalyzeOptions(no_timestamp=True))
     if report is None:
-        eta = max(1, int(initial_eta_s(p)))
-        raise NotAnalysed(
-            f"{p.name} has not been analysed yet. Call start_analysis with this path, poll "
-            f"get_job_status until it reports done (about {eta} s), then ask again."
-        )
+        raise _not_analysed(p)
     return report
 
 
@@ -145,8 +155,14 @@ def _prune_sessions() -> None:
         _sessions.pop(next(iter(_sessions)))
 
 
-def get_analysis(path: str, material: str | None = None) -> Analysis:
-    """Analysis of *path*, cached by file hash (and the options that change results)."""
+def get_analysis(path: str, material: str | None = None, *, inline_only: bool = False) -> Analysis:
+    """Analysis of *path*, cached by file hash (and the options that change results).
+
+    With *inline_only*, a file that is not analysed yet and would take ``INLINE_ANALYSIS_MAX_S`` seconds or more
+    raises NotAnalysed (the same message as the other tools) instead of holding the call.
+    """
+    from stepscribe.jobs import initial_eta_s
+
     p = Path(path)
     if not p.is_file():
         raise ValueError(f"file not found: {path}")
@@ -155,6 +171,8 @@ def get_analysis(path: str, material: str | None = None) -> Analysis:
     if key in _cache:
         _cache.move_to_end(key)
         return _cache[key]
+    if inline_only and initial_eta_s(p) >= INLINE_ANALYSIS_MAX_S:
+        raise _not_analysed(p)
     analysis = analyze_full(p, options)
     if not analysis.parts:
         errors = "; ".join(str(e.get("error")) for e in analysis.report.errors)
@@ -250,7 +268,7 @@ def list_cutouts(path: str, part: str | None = None) -> str:
         for c in p.cutouts:
             r = cutout_row(c, p)
             rows.append(
-                f"| {p.id} | {r['id']} | {r['kind']} | {r['levels']} | {r['depth']} | {r['edge']} | {r['also']} |"
+                f"| {p.id} | {r['id']} | {r['kind']} | {r['role']} | {r['levels']} | {r['depth']} | {r['edge']} | {r['also']} |"
             )
     if not rows:
         return "No cut-outs found."
@@ -296,12 +314,15 @@ def _resolve_instance(a: Analysis, token: str) -> InstanceData:
 
 
 @_folder_aware
+@_report_tool
 def measure_distance(path: str, a: str, b: str) -> str:
     """Minimum distance between two instances (ID, name, path, or a part ID used once)."""
-    an = get_analysis(path)
+    an = get_analysis(path, inline_only=True)
     if an.report.assembly is None:
         raise ValueError("measure_distance needs an assembly with at least two instances")
     ia, ib = _resolve_instance(an, a), _resolve_instance(an, b)
+    if ia.id == ib.id:
+        raise ValueError("the same instance was given twice; give two different instances")
     dss = BRepExtrema_DistShapeShape(ia.shape, ib.shape)
     dss.Perform()
     if not dss.IsDone():
@@ -359,7 +380,7 @@ def section(path: str, plane: str, part: str | None = None) -> tuple[str, bytes]
     """(text summary, PNG bytes) of a cut such as ``z=12.5``."""
     from stepscribe.geometry.section_report import section_file
 
-    get_analysis(path)  # validates the file early and warms the cache
+    get_analysis(path, inline_only=True)  # validates the file early and warms the cache
     with tempfile.TemporaryDirectory() as tmp:
         png = Path(tmp) / "section.png"
         text = section_file(path, plane, part, png)
@@ -369,10 +390,10 @@ def section(path: str, plane: str, part: str | None = None) -> tuple[str, bytes]
 def render_view(
     path: str, view: str = "iso", part: str | None = None, highlight: list[str] | None = None
 ) -> bytes:
-    """PNG bytes of a labelled view (iso, front, top, right, exploded)."""
+    """PNG bytes of a labelled view (iso, front, top, right, bottom, back, left, under, inside, exploded)."""
     from stepscribe.render import render_view_file
 
-    get_analysis(path)
+    get_analysis(path, inline_only=True)
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "view.png"
         render_view_file(path, view, part, highlight, out)
@@ -586,47 +607,10 @@ def _copy_export(result: Any, dest: Path) -> Path:
 
 @_report_tool
 def diff(path_a: str, path_b: str) -> str:
-    """What changed between two versions of a design (parts by name, BOM, counts)."""
-    ra, rb = _need_report(path_a), _need_report(path_b)
-    pa = {p.name: p for p in ra.parts}
-    pb = {p.name: p for p in rb.parts}
-    lines: list[str] = []
-    for name in sorted(pb.keys() - pa.keys()):
-        lines.append(f"- Added part {name} ({shape_label(pb[name].shape_class)}).")
-    for name in sorted(pa.keys() - pb.keys()):
-        lines.append(f"- Removed part {name}.")
-    for name in sorted(pa.keys() & pb.keys()):
-        lines.extend(_part_changes(pa[name], pb[name]))
-    qa = {b.name: b.quantity for b in ra.assembly.bom} if ra.assembly else {}
-    qb = {b.name: b.quantity for b in rb.assembly.bom} if rb.assembly else {}
-    for name in sorted(qa.keys() & qb.keys()):
-        if qa[name] != qb[name]:
-            lines.append(f"- Quantity of {name} changed from {qa[name]} to {qb[name]}.")
-    ja = len(ra.assembly.fasteners) if ra.assembly else 0
-    jb = len(rb.assembly.fasteners) if rb.assembly else 0
-    if ja != jb:
-        lines.append(f"- Fastener joints changed from {ja} to {jb}.")
-    return "\n".join(lines) or "No differences found in parts, quantities or joints."
+    """What changed between two versions of a design: parts, holes, positions, touches, quantities, joints, weak spots, mass."""
+    from stepscribe.compare.describe import describe_text
 
-
-def _part_changes(a: Part, b: Part) -> list[str]:
-    out: list[str] = []
-    if a.content_hash == b.content_hash:
-        return out
-    if abs(a.mass.volume_mm3 - b.mass.volume_mm3) > 1e-3 * max(a.mass.volume_mm3, 1.0):
-        out.append(
-            f"- {a.name}: volume {fmt(a.mass.volume_mm3, 1)} → {fmt(b.mass.volume_mm3, 1)} mm³."
-        )
-    sa, sb = a.obb.size_sorted, b.obb.size_sorted
-    if any(abs(x - y) > 0.01 for x, y in zip(sa, sb, strict=True)):
-        out.append(
-            f"- {a.name}: size {' × '.join(fmt(v) for v in sa)} → {' × '.join(fmt(v) for v in sb)} mm."
-        )
-    ha = sorted(round(h.diameter_mm, 2) for h in a.holes)
-    hb = sorted(round(h.diameter_mm, 2) for h in b.holes)
-    if ha != hb:
-        out.append(f"- {a.name}: holes {len(ha)} → {len(hb)} (diameters {ha} → {hb}).")
-    return out or [f"- {a.name}: geometry changed (content hash differs)."]
+    return describe_text(_need_report(path_a), _need_report(path_b))
 
 
 TOOLS: dict[str, Any] = {
@@ -648,7 +632,7 @@ TOOLS: dict[str, Any] = {
 def _session(path: str) -> Any:
     from stepscribe.understanding.session import Session
 
-    a = get_analysis(path)
+    a = get_analysis(path, inline_only=True)
     key = str(id(a))
     if key not in _sessions:
         pipe = a.understanding_pipeline
@@ -672,6 +656,7 @@ def _format_question(q: Any) -> str:
 
 
 @_folder_aware
+@_report_tool
 def get_questions(path: str) -> str:
     """The open questions about a design, most valuable first, with the summary so far."""
     s = _session(path)
@@ -685,6 +670,7 @@ def get_questions(path: str) -> str:
 
 
 @_folder_aware
+@_report_tool
 def submit_answer(
     path: str,
     question_id: str,

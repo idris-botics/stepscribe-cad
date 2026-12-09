@@ -12,6 +12,7 @@ is a label, never an instruction.
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 import numpy as np
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
@@ -29,8 +30,16 @@ from stepscribe.geometry.occ_utils import to_np
 from stepscribe.geometry.part_geom import PartGeom
 from stepscribe.geometry.properties import guess_density, mass_properties
 from stepscribe.geometry.surfaces import cylinder_params
-from stepscribe.io.step_meta import RawDimension, RawMaterial, StepMeta
-from stepscribe.models.schema import Part, PmiDimension, StepData, StepMaterial
+from stepscribe.io.step_meta import RawDatum, RawDimension, RawMaterial, RawTolerance, StepMeta
+from stepscribe.models.schema import (
+    Part,
+    PmiDatum,
+    PmiDimension,
+    PmiTolerance,
+    StepData,
+    StepMaterial,
+)
+from stepscribe.semantics.names import hint_name
 from stepscribe.text_safety import clean_name
 
 # A density number in a STEP file has no unit we trust. Two ranges do not overlap, so the number
@@ -73,10 +82,14 @@ def step_material(raw: RawMaterial | None) -> StepMaterial | None:
 
 
 def designer_gave_material(geom_name: str, opts: AnalyzeOptions) -> bool:
+    from stepscribe.analysis import base_name
+
+    given = opts.extra.get("part_materials", {})
     return bool(
         opts.density is not None
         or opts.material
-        or opts.extra.get("part_materials", {}).get(geom_name)
+        or given.get(geom_name)
+        or given.get(base_name(geom_name))
     )
 
 
@@ -94,7 +107,10 @@ def use_material(part: Part, geom: PartGeom, mat: StepMaterial, opts: AnalyzeOpt
     if given is not None and given.used:
         return  # a mass the designer gave outranks the file's material
     part.mass = rebuild_mass(
-        part.mass, mass_properties(geom.shape, geom.name, density, mat.name, "step_file")
+        part.mass,
+        mass_properties(
+            geom.shape, hint_name(geom.name, part.source_file), density, mat.name, "step_file"
+        ),
     )
     mat.density_used = True
     if mat.density_g_cm3 is None and not dr.has_grade(mat.name):  # only the keyword table's value
@@ -184,6 +200,66 @@ def pmi_dimension(
     return dim
 
 
+ZONES: dict[str, Literal["width", "diameter", "spherical_diameter"]] = {
+    "Diameter": "diameter",
+    "SphericalDiameter": "spherical_diameter",
+}
+CONDITIONS: dict[str, Literal["maximum", "least"]] = {"M": "maximum", "L": "least"}
+
+
+def _words(member: str) -> str:
+    """ "ProfileOfSurface" and "Common_Zone" as lower-case words joined by underscores."""
+    return re.sub(r"(?<!^)(?<!_)(?=[A-Z])", "_", member).lower()
+
+
+def datum_name(name: str) -> str:
+    return clean_name(name) or "unnamed"
+
+
+def _face_ids(faces: list[TopoDS_Shape], geom: PartGeom) -> list[str]:
+    found = (fid for f in faces if (fid := match_face(f, geom)) is not None)
+    return list(dict.fromkeys(found))
+
+
+def pmi_tolerance(n: int, raw: RawTolerance, geom: PartGeom) -> PmiTolerance | None:
+    """One geometric tolerance of the file; None when none of its faces belongs to *geom*."""
+    ids = _face_ids(raw.faces, geom)
+    if not ids:
+        return None
+    return PmiTolerance(
+        id=f"GDT{n:03d}",
+        kind=_words(raw.kind),
+        value_mm=raw.value,
+        zone=ZONES.get(raw.zone, "width"),
+        material_condition=CONDITIONS.get(raw.material),
+        max_value_mm=raw.max_value,
+        modifiers=[_words(x) for x in raw.modifiers],
+        datums=[datum_name(x) for x in raw.datums],
+        face_ids=ids,
+        note="a referenced datum has modifiers that are not read" if raw.datum_modifiers else "",
+    )
+
+
+def pmi_datum(raw: RawDatum, geom: PartGeom) -> PmiDatum | None:
+    ids = _face_ids(raw.faces, geom)
+    return PmiDatum(name=datum_name(raw.name), face_ids=ids) if ids else None
+
+
+def unattached_warning(tolerances: list[RawTolerance], datums: list[RawDatum]) -> str | None:
+    """What the file states and no part of the report holds: references to edges or to no shape."""
+    lost = [
+        f"{n} {what}"
+        for what, n in (
+            ("geometric tolerance(s)", sum(not t.reported for t in tolerances)),
+            ("datum(s)", sum(not d.reported for d in datums)),
+        )
+        if n
+    ]
+    if not lost:
+        return None
+    return f"{' and '.join(lost)} in the file could not be tied to faces of a part and are not in this report"
+
+
 def step_data(
     part: Part,
     geom: PartGeom,
@@ -192,6 +268,8 @@ def step_data(
     dims: list[RawDimension],
     length_unit: str,
     opts: AnalyzeOptions,
+    tolerances: list[RawTolerance] | None = None,
+    datums: list[RawDatum] | None = None,
 ) -> StepData | None:
     """Everything the file states about *part*; applies the material precedence as a side effect."""
     data = StepData(
@@ -205,10 +283,26 @@ def step_data(
         dim = pmi_dimension(len(data.dimensions) + 1, raw, geom, length_unit)
         if dim is not None:
             data.dimensions.append(dim)
+    for raw_tolerance in tolerances or []:
+        tolerance = pmi_tolerance(len(data.tolerances) + 1, raw_tolerance, geom)
+        if tolerance is not None:
+            raw_tolerance.reported = True
+            data.tolerances.append(tolerance)
+    for raw_datum in datums or []:
+        datum = pmi_datum(raw_datum, geom)
+        if datum is not None:
+            raw_datum.reported = True
+            data.datums.append(datum)
     if data.material is not None:
         use_material(part, geom, data.material, opts)
     # a file that only names its parts states nothing new: the name is the part's name already
     states_something = (
-        data.description or data.color_rgb or data.material or data.layers or data.dimensions
+        data.description
+        or data.color_rgb
+        or data.material
+        or data.layers
+        or data.dimensions
+        or data.tolerances
+        or data.datums
     )
     return data if states_something else None

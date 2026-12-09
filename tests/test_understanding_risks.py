@@ -94,7 +94,7 @@ def test_thin_printed_bracket(step_files) -> None:  # type: ignore[no-untyped-de
     a = analyze_full(step_files["thin_printed_bracket"], opts)
     (wall,) = _spots(a, "thin_wall")
     assert wall.value == pytest.approx(0.6, abs=0.02) and wall.threshold == 0.8
-    assert wall.depends_on_assumption is None and "formlabs" in wall.message
+    assert wall.depends_on_assumption is None and "twice the nozzle diameter" in wall.message
     assert "[process: fdm 3d printed, declared]" in wall.message
     (edge,) = _spots(a, "edge_distance")
     assert edge.value == pytest.approx(1.0, abs=0.05) and edge.threshold == pytest.approx(8.0)
@@ -127,3 +127,83 @@ def test_plain_assemblies_have_no_false_alarms(analyses) -> None:  # type: ignor
             for w in u.weak_spots
             if w.category in ("floating_part", "single_fastener", "cantilever")
         ]
+
+
+# ------------------------------------------------------------------------------ T022: a centre bore has no edge to move away from
+def _single_part(tmp_path, shape, name: str):  # type: ignore[no-untyped-def]
+    from build123d import export_step
+
+    path = tmp_path / f"{name}.step"
+    export_step(shape, str(path))
+    return analyze_full(path, AnalyzeOptions(no_timestamp=True))
+
+
+def test_a_hub_bore_is_not_an_edge_distance_problem(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from build123d import Cylinder
+
+    a = _single_part(tmp_path, Cylinder(15, 10) - Cylinder(4, 12), "hub")
+    assert (
+        len(a.report.parts[0].holes) == 1
+    )  # the bore is found, and it is thin-walled for its size
+    assert _spots(a, "edge_distance") == []
+
+
+def test_an_off_centre_hole_in_a_disc_still_is(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from build123d import Cylinder, Pos
+
+    a = _single_part(tmp_path, Cylinder(15, 10) - Pos(12, 0, 0) * Cylinder(2, 12), "disc")
+    assert len(_spots(a, "edge_distance")) == 1
+
+
+def test_a_centre_bore_does_not_hide_an_off_centre_hole_of_the_same_size(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from build123d import Cylinder, Pos
+
+    shape = Cylinder(15, 10) - Cylinder(2, 12) - Pos(12, 0, 0) * Cylinder(2, 12)
+    a = _single_part(tmp_path, shape, "both")
+    (edge,) = _spots(a, "edge_distance")
+    holes = {h.id: h for h in a.report.parts[0].holes}
+    off_centre = next(h for h in holes.values() if abs(h.axis.origin.x) > 1)
+    assert (
+        off_centre.id in edge.refs and len(edge.refs) == 2
+    )  # the part and the off-centre hole only
+
+
+def test_wheels_and_pulleys_get_no_edge_distance_spot(analyses) -> None:  # type: ignore[no-untyped-def]
+    a = analyses("mini_mobile_manipulator")
+    cited = {
+        p.name
+        for w in a.report.understanding.weak_spots  # type: ignore[union-attr]
+        if w.category == "edge_distance"
+        for p in a.report.parts
+        if p.id in w.refs
+    }
+    assert not cited & {"Wheel", "PulleySmall"}, cited
+
+
+# ------------------------------------------------------------------------------ T064: a frame whose joints are not modelled
+def test_a_part_that_touches_another_is_info_and_one_that_floats_is_high(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from assembly_fixtures import Node, write_assembly
+    from build123d import Box, Location, Pos
+
+    protos = {"Base": Box(100, 100, 10), "Tube": Box(10, 10, 60), "Far": Box(20, 20, 20)}
+    root = Node(
+        "frame",
+        children=[
+            Node("Base", "Base", Location()),
+            Node("Corner", "Tube", Pos(55, 55, 35)),  # touches the base at one vertical edge only
+            Node("Far", "Far", Pos(300, 0, 10)),  # touches nothing
+            Node("Gap", "Tube", Pos(60, 0, 35)),  # 5 mm from the base
+            Node("Standing", "Tube", Pos(0, 0, 35)),  # stands on the base: a planar rest
+        ],
+    )
+    a = analyze_full(write_assembly(tmp_path / "frame.step", protos, root), AnalyzeOptions())
+    asm = a.report.assembly
+    assert asm is not None
+    ids = {i.path.split("/")[-1]: i.id for i in asm.instances}
+    spots = {w.refs[0]: w for w in _spots(a, "floating_part")}
+    assert spots[ids["Corner"]].severity == "info" and "touches" in spots[ids["Corner"]].message
+    assert "weld" in spots[ids["Corner"]].message
+    for name in ("Far", "Gap"):
+        assert spots[ids[name]].severity == "high", name
+        assert "touches no other part" in spots[ids[name]].message
+    assert ids["Standing"] not in spots

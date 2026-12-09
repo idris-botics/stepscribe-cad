@@ -262,6 +262,20 @@
           },
           "title": "Fastener Shopping List",
           "type": "array"
+        },
+        "mates": {
+          "items": {
+            "$ref": "#/$defs/Mate"
+          },
+          "title": "Mates",
+          "type": "array"
+        },
+        "joins": {
+          "items": {
+            "$ref": "#/$defs/PartJoin"
+          },
+          "title": "Joins",
+          "type": "array"
         }
       },
       "required": [
@@ -463,6 +477,7 @@
             "planar_face",
             "cylindrical_fit",
             "edge_or_point",
+            "overlap",
             "near_miss"
           ],
           "title": "Kind",
@@ -704,6 +719,50 @@
           },
           "title": "Warnings",
           "type": "array"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "enum": [
+                "groove",
+                "notch",
+                "pocket",
+                "slot",
+                "step",
+                "opening"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "facing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Facing"
+        },
+        "opens_toward": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Opens Toward"
         }
       },
       "required": [
@@ -1356,6 +1415,18 @@
             }
           ],
           "default": null
+        },
+        "web_to_next_hole_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Web To Next Hole Mm"
         }
       },
       "required": [
@@ -1609,6 +1680,106 @@
       "title": "Hypothesis",
       "type": "object"
     },
+    "InsideFacts": {
+      "additionalProperties": false,
+      "description": "What the inside of a housing-like part measures (open on one side, hollow inside).\n\nMeasured by casting rays along the part's own box axes, so every number is an estimate with\nthe mesh error of the ray casting (a fraction of a percent of the part's size). ``opening_normal``\npoints out of the part through the open side; the inner length and width are the cavity's\nextent across that direction (``length_axis`` and ``width_axis``, unit vectors in the part's\nframe), the depth is measured from the rim of the part down to the floor of the cavity.",
+      "properties": {
+        "opening_normal": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "opens_toward": {
+          "title": "Opens Toward",
+          "type": "string"
+        },
+        "rim_centre": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "length_axis": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "width_axis": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "inner_length_mm": {
+          "title": "Inner Length Mm",
+          "type": "number"
+        },
+        "inner_width_mm": {
+          "title": "Inner Width Mm",
+          "type": "number"
+        },
+        "inner_depth_mm": {
+          "title": "Inner Depth Mm",
+          "type": "number"
+        },
+        "free_volume_mm3": {
+          "title": "Free Volume Mm3",
+          "type": "number"
+        },
+        "cavity_fill": {
+          "title": "Cavity Fill",
+          "type": "number"
+        },
+        "floor_thickness_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor Thickness Mm"
+        },
+        "side_wall_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Side Wall Mm"
+        },
+        "faces_inside": {
+          "default": 0,
+          "title": "Faces Inside",
+          "type": "integer"
+        },
+        "faces_back": {
+          "default": 0,
+          "title": "Faces Back",
+          "type": "integer"
+        },
+        "faces_outside": {
+          "default": 0,
+          "title": "Faces Outside",
+          "type": "integer"
+        },
+        "evidence": {
+          "default": "",
+          "title": "Evidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "opening_normal",
+        "opens_toward",
+        "rim_centre",
+        "length_axis",
+        "width_axis",
+        "inner_length_mm",
+        "inner_width_mm",
+        "inner_depth_mm",
+        "free_volume_mm3",
+        "cavity_fill"
+      ],
+      "title": "InsideFacts",
+      "type": "object"
+    },
     "Instance": {
       "additionalProperties": false,
       "properties": {
@@ -1688,6 +1859,18 @@
           ],
           "default": null,
           "title": "Source File"
+        },
+        "uid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uid"
         }
       },
       "required": [
@@ -2328,6 +2511,89 @@
       "title": "MassProperties",
       "type": "object"
     },
+    "Mate": {
+      "additionalProperties": false,
+      "description": "A feature of one part that meets a feature of another, and the gap between them (see assembly/mating.py).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "groove_rib",
+            "pin_hole"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "instance_a": {
+          "title": "Instance A",
+          "type": "string"
+        },
+        "instance_b": {
+          "title": "Instance B",
+          "type": "string"
+        },
+        "feature_a": {
+          "title": "Feature A",
+          "type": "string"
+        },
+        "feature_b": {
+          "title": "Feature B",
+          "type": "string"
+        },
+        "clearance_mm": {
+          "title": "Clearance Mm",
+          "type": "number"
+        },
+        "gap_a_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap A Mm"
+        },
+        "gap_b_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap B Mm"
+        },
+        "fit": {
+          "enum": [
+            "clearance",
+            "transition",
+            "interference"
+          ],
+          "title": "Fit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "instance_a",
+        "instance_b",
+        "feature_a",
+        "feature_b",
+        "clearance_mm",
+        "fit"
+      ],
+      "title": "Mate",
+      "type": "object"
+    },
     "Mechanism": {
       "additionalProperties": false,
       "properties": {
@@ -2759,6 +3025,29 @@
             }
           ],
           "default": null
+        },
+        "inside": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InsideFacts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "uid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uid"
         }
       },
       "required": [
@@ -2774,6 +3063,147 @@
         "shape_class"
       ],
       "title": "Part",
+      "type": "object"
+    },
+    "PartJoin": {
+      "additionalProperties": false,
+      "description": "How a cover goes onto a base: which way, how far it goes in, the gaps and what holds it (see\nassembly/joining.py). Every number is measured on the placed parts; the fit word is by the\nnumber only.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "base_instance": {
+          "title": "Base Instance",
+          "type": "string"
+        },
+        "cover_instance": {
+          "title": "Cover Instance",
+          "type": "string"
+        },
+        "opens_toward": {
+          "$ref": "#/$defs/Vec3"
+        },
+        "closes_toward": {
+          "title": "Closes Toward",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "rests_on_rim",
+            "lip_in_cavity",
+            "skirt_over_outside",
+            "lip_and_skirt"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "overlap_depth_mm": {
+          "title": "Overlap Depth Mm",
+          "type": "number"
+        },
+        "gap_length_low_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Length Low Mm"
+        },
+        "gap_length_high_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Length High Mm"
+        },
+        "gap_width_low_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Width Low Mm"
+        },
+        "gap_width_high_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gap Width High Mm"
+        },
+        "clearance_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Clearance Mm"
+        },
+        "fit": {
+          "enum": [
+            "rests",
+            "loose",
+            "slip",
+            "close",
+            "interference"
+          ],
+          "title": "Fit",
+          "type": "string"
+        },
+        "held_by": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Held By",
+          "type": "array"
+        },
+        "mates": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mates",
+          "type": "array"
+        },
+        "evidence": {
+          "default": "",
+          "title": "Evidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "base_instance",
+        "cover_instance",
+        "opens_toward",
+        "closes_toward",
+        "kind",
+        "overlap_depth_mm",
+        "fit"
+      ],
+      "title": "PartJoin",
       "type": "object"
     },
     "PartUnderstanding": {
@@ -2821,6 +3251,28 @@
         "process"
       ],
       "title": "PartUnderstanding",
+      "type": "object"
+    },
+    "PmiDatum": {
+      "additionalProperties": false,
+      "description": "A datum the STEP file states, with the faces of this part that carry it.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "face_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Face Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "PmiDatum",
       "type": "object"
     },
     "PmiDimension": {
@@ -2913,6 +3365,95 @@
         "stated"
       ],
       "title": "PmiDimension",
+      "type": "object"
+    },
+    "PmiTolerance": {
+      "additionalProperties": false,
+      "description": "A geometric tolerance the STEP file states. It is repeated, not checked: the model's geometry is nominal.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "value_mm": {
+          "title": "Value Mm",
+          "type": "number"
+        },
+        "zone": {
+          "default": "width",
+          "enum": [
+            "width",
+            "diameter",
+            "spherical_diameter"
+          ],
+          "title": "Zone",
+          "type": "string"
+        },
+        "material_condition": {
+          "anyOf": [
+            {
+              "enum": [
+                "maximum",
+                "least"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Material Condition"
+        },
+        "max_value_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Value Mm"
+        },
+        "modifiers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Modifiers",
+          "type": "array"
+        },
+        "datums": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Datums",
+          "type": "array"
+        },
+        "face_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Face Ids",
+          "type": "array"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "value_mm"
+      ],
+      "title": "PmiTolerance",
       "type": "object"
     },
     "Pocket": {
@@ -3781,6 +4322,20 @@
             "$ref": "#/$defs/PmiDimension"
           },
           "title": "Dimensions",
+          "type": "array"
+        },
+        "tolerances": {
+          "items": {
+            "$ref": "#/$defs/PmiTolerance"
+          },
+          "title": "Tolerances",
+          "type": "array"
+        },
+        "datums": {
+          "items": {
+            "$ref": "#/$defs/PmiDatum"
+          },
+          "title": "Datums",
           "type": "array"
         }
       },

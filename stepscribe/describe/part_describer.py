@@ -9,6 +9,7 @@ from typing import Any
 
 from stepscribe.describe.image_captions import caption_line
 from stepscribe.describe.phrases import fmt, hole_callout, join_and, plural
+from stepscribe.features.cutouts import role_text
 from stepscribe.models.schema import Cutout, Hole, Part, Report, ShapeClass
 
 
@@ -98,6 +99,28 @@ def step_lines(part: Part) -> list[str]:
         elif x.note:
             line += f" ({x.note})"
         out.append(line + ".")
+    for x_datum in d.datums:
+        out.append(f"From the STEP file: datum `{x_datum.name}` on {', '.join(x_datum.face_ids)}.")
+    for t in d.tolerances:
+        zone = {"diameter": "diameter ", "spherical_diameter": "spherical diameter "}.get(
+            t.zone, ""
+        )
+        line = f"From the STEP file: {t.kind.replace('_', ' ')} tolerance {t.id} on {', '.join(t.face_ids)}, {zone}{_n(t.value_mm)} mm"
+        if t.material_condition:
+            line += f" at {t.material_condition} material condition"
+        if t.max_value_mm is not None:
+            line += f", at most {_n(t.max_value_mm)} mm"
+        if t.modifiers:
+            line += f", modifiers: {', '.join(x.replace('_', ' ') for x in t.modifiers)}"
+        if t.datums:
+            line += f", to datum {', '.join(f'`{x}`' for x in t.datums)}"
+        if t.note:
+            line += f" ({t.note})"
+        out.append(line + ".")
+    if d.tolerances:
+        out.append(
+            "From the STEP file: the geometric tolerances above are repeated as stated; the model's geometry is nominal, so none of them is checked."
+        )
     return out
 
 
@@ -172,11 +195,20 @@ def level1(part: Part, connections: list[str] | None = None, max_words: int = 12
             + "; ".join(feats[:4])
             + (f"; +{len(feats) - 4} more." if len(feats) > 4 else ".")
         )
-    for tag in part.semantic_tags[:2]:
-        sentences.append(inference(tag.label, tag.confidence) + ".")
-    from stepscribe.understanding.describe import understanding_sentences
+    from stepscribe.understanding.describe import (
+        leading_role,
+        role_names_tag,
+        understanding_sentences,
+    )
 
-    sentences += understanding_sentences(part)
+    role = leading_role(part)
+    said_role = False
+    for tag in part.semantic_tags[:2]:
+        conf = tag.confidence
+        if role is not None and not said_role and role_names_tag(role, tag.label):
+            conf, said_role = max(conf, role.confidence), True  # one line for one thing
+        sentences.append(inference(tag.label, conf) + ".")
+    sentences += understanding_sentences(part, skip_role=said_role)
     if connections:
         sentences.append("Connects to: " + join_and(connections[:3]) + ".")
     text = " ".join(sentences)
@@ -275,6 +307,7 @@ def cutout_row(c: Cutout, part: Part | None = None) -> dict[str, str]:
         "faces": f"{c.host_face_id}; {', '.join(c.face_ids[:8])}"
         + (" …" if len(c.face_ids) > 8 else ""),
         "also": also or "-",
+        "role": role_text(c) or "-",
         "note": "; ".join(c.warnings),
     }
 
@@ -284,9 +317,21 @@ def level2_context(
     relations: list[str] | None = None,
     recon: list[str] | None = None,
     report: Report | None = None,
+    dims: list[str] | None = None,
+    notes: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """All the data the part template renders."""
+    """All the data the part template renders.
+
+    *notes* are the designer's notes by feature ID; each is printed beside its feature."""
+    from stepscribe.understanding.intent import note_suffix, with_note
+
     sc = part.shape_class
+    hole_rows = [hole_row(h) for h in part.holes]
+    for row in hole_rows:
+        row["standard"] = with_note(row["standard"], row["id"], notes).strip()
+    cutout_rows = [cutout_row(c, part) for c in part.cutouts]
+    for row in cutout_rows:
+        row["note"] = with_note(row["note"], row["id"], notes).strip() if notes else row["note"]
     return {
         "part": part,
         "size": size_text(part),
@@ -294,11 +339,11 @@ def level2_context(
         "shape_label": shape_label(sc),
         "shape_inference": inference(shape_label(sc), sc.confidence, sc.evidence),
         "thickness": fmt(sc.thickness_mm) if sc.thickness_mm else None,
-        "holes": [hole_row(h) for h in part.holes],
+        "holes": hole_rows,
         "patterns": [
             f"{p.description} ({p.id}; holes {', '.join(p.hole_ids)})" for p in part.hole_patterns
         ],
-        "cutouts": [cutout_row(c, part) for c in part.cutouts],
+        "cutouts": cutout_rows,
         "cutout_patterns": [
             f"{p.description} ({p.id}; cut-outs {', '.join(p.cutout_ids)})"
             for p in part.cutout_patterns
@@ -307,12 +352,14 @@ def level2_context(
             f"{s.id}: width {fmt(s.width_mm)}, length {fmt(s.length_mm)}, "
             + ("through" if s.is_through else f"depth {fmt(s.depth_mm or 0.0)}")
             + f" at ({fmt(s.center.x)}, {fmt(s.center.y)}, {fmt(s.center.z)})"
+            + note_suffix(s.id, notes)
             for s in part.slots
             if not s.cutout_id
         ],
         "pockets": [
             f"{p.id}: {fmt(p.outline_size[0])} × {fmt(p.outline_size[1])}, depth {fmt(p.depth_mm)}"
             + (f", corner radius R{fmt(p.corner_radius_mm)}" if p.corner_radius_mm else "")
+            + note_suffix(p.id, notes)
             for p in part.pockets
             if not p.cutout_id
         ],
@@ -321,6 +368,7 @@ def level2_context(
         "bosses": [
             f"{b.id}: Ø{fmt(b.diameter_mm)} × {fmt(b.height_mm)} high"
             + (f", carries hole {b.has_hole_id}" if b.has_hole_id else "")
+            + note_suffix(b.id, notes)
             for b in part.bosses
         ],
         "tags": [inference(t.label, t.confidence, t.evidence) for t in part.semantic_tags],
@@ -329,6 +377,7 @@ def level2_context(
         else None,
         "relations": relations or [],
         "recon": recon or [],
+        "dims": dims or [],
         "images": [caption_line(i, report) for i in part.images] if report else part.images,
         "step": step_lines(part),
         "warnings": part.warnings,

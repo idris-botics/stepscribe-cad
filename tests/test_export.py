@@ -214,3 +214,169 @@ def test_markdown_helpers() -> None:
     assert "## Holes (2)" in uniquify_headings(md)
     assert slug("Part roles & process (2)") == "part-roles--process-2"
     assert "- [Holes](#holes)" in table_of_contents(md)
+
+
+def test_two_inputs_with_one_stem_get_two_exports(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    from typer.testing import CliRunner
+
+    from stepscribe.cli import app
+
+    folder = tmp_path / "in"
+    folder.mkdir()
+    (folder / "a.step").write_bytes(step_files["cube_10"].read_bytes())
+    (folder / "a.stp").write_bytes(step_files["plate_4xM3"].read_bytes())
+    out = tmp_path / "out"
+    r = CliRunner().invoke(app, ["export", str(folder), "-o", str(out), "--no-images"])
+    assert r.exit_code == 0, r.output
+    assert sorted(p.name for p in out.glob("*_stepscribe")) == ["a_stepscribe", "a_stp_stepscribe"]
+    report = json.loads(
+        (out / "a_stp_stepscribe" / "pack" / "data" / "report.json").read_text(encoding="utf-8")
+    )
+    assert len(report["parts"][0]["holes"]) == 4  # the plate, not the cube
+
+
+# ------------------------------------------------------------------------------ one export at a time per folder (audit V06)
+def test_the_lock_is_released_after_an_export(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    export(step_files["cube_10"], tmp_path, AnalyzeOptions(no_timestamp=True), images=False)
+    assert list(tmp_path.glob(".*.lock")) == []
+
+
+def test_a_second_export_gives_up_with_a_clear_message_when_the_folder_stays_busy(  # type: ignore[no-untyped-def]
+    step_files, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(exporter, "LOCK_WAIT_S", 0.5)
+    (tmp_path / ".cube_10_stepscribe.lock").write_text("1")  # another export holds it
+    with pytest.raises(exporter.ExportBusy, match="already writing"):
+        export(step_files["cube_10"], tmp_path, AnalyzeOptions(no_timestamp=True), images=False)
+    assert (tmp_path / ".cube_10_stepscribe.lock").exists()  # not ours to remove
+
+
+def test_a_lock_left_by_a_killed_run_is_taken_over(step_files, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    import os
+    import time
+
+    lock = tmp_path / ".cube_10_stepscribe.lock"
+    lock.write_text("1")
+    old = time.time() - exporter.LOCK_STALE_S - 60
+    os.utime(lock, (old, old))
+    result = export(
+        step_files["cube_10"], tmp_path, AnalyzeOptions(no_timestamp=True), images=False
+    )
+    assert Path(result.folder).is_dir() and not lock.exists()
+
+
+def test_two_exports_at_once_both_succeed_and_leave_no_error_log(
+    step_files, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    import subprocess
+    import sys
+
+    cmd = [sys.executable, "-m", "stepscribe", "export", str(step_files["cube_10"]), "-o", str(tmp_path / "out"),
+           "--no-timestamp", "--no-images", "--no-cache"]  # fmt: skip
+    procs = [
+        subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8"
+        )
+        for _ in range(3)
+    ]
+    outputs = [(p.communicate(timeout=600)[0], p.returncode) for p in procs]
+    assert all(code == 0 for _o, code in outputs), outputs
+    assert list((tmp_path / "out").glob("stepscribe_error_*.log")) == []
+    assert list((tmp_path / "out").glob(".*.lock")) == []
+    assert (tmp_path / "out" / "cube_10_stepscribe" / "data" / "report.json").is_file()
+
+
+# ------------------------------------------------------------------------------ an interrupted export (Phase 3, item 9)
+def _interrupt_midway(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ctrl-C while the export is half built: the pack is written, the Markdown files are not all there."""
+
+    def stop(*args: object, **kwargs: object) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(exporter, "compose_small", stop)
+
+
+def test_an_interrupted_export_leaves_nothing_half_written_and_the_next_run_works(  # type: ignore[no-untyped-def]
+    step_files, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opts = AnalyzeOptions(no_timestamp=True)
+    with monkeypatch.context() as m:
+        _interrupt_midway(m)
+        with pytest.raises(KeyboardInterrupt):
+            export(step_files["cube_10"], tmp_path, opts, images=False)
+    assert [
+        p.name for p in tmp_path.iterdir()
+    ] == []  # no folder, no zip, no lock, no working folder
+    result = export(step_files["cube_10"], tmp_path, opts, images=False)
+    assert (Path(result.folder) / "data" / "report.json").is_file()
+
+
+def test_an_interrupted_export_keeps_the_previous_good_export(  # type: ignore[no-untyped-def]
+    step_files, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opts = AnalyzeOptions(no_timestamp=True)
+    first = export(step_files["cube_10"], tmp_path, opts, images=False)
+    assert first.zip is not None
+    before = {p: p.read_bytes() for p in sorted(Path(first.folder).rglob("*")) if p.is_file()}
+    zipped = Path(first.zip).read_bytes()
+    with monkeypatch.context() as m:
+        _interrupt_midway(m)
+        with pytest.raises(KeyboardInterrupt):
+            export(step_files["cube_10"], tmp_path, opts, images=False, use_cache=False)
+    assert {
+        p: p.read_bytes() for p in sorted(Path(first.folder).rglob("*")) if p.is_file()
+    } == before
+    assert Path(first.zip).read_bytes() == zipped
+    again = export(step_files["cube_10"], tmp_path, opts, images=False)
+    assert again.cached and again.folder == first.folder
+
+
+def test_the_working_folder_of_a_killed_run_is_cleared_and_paths_point_to_the_final_folder(  # type: ignore[no-untyped-def]
+    step_files, tmp_path: Path
+) -> None:
+    left = exporter.working_folder(tmp_path, "cube_10")
+    (left / "cube_10_stepscribe").mkdir(parents=True)
+    (left / "cube_10_stepscribe" / "half.md").write_text("half")
+    result = export(
+        step_files["cube_10"], tmp_path, AnalyzeOptions(no_timestamp=True), images=False
+    )
+    assert not left.exists()
+    final = tmp_path / "cube_10_stepscribe"
+    assert Path(result.folder) == final and not (final / "half.md").exists()
+    assert result.zip is not None and Path(result.zip) == tmp_path / "cube_10_stepscribe.zip"
+    for path in [
+        result.full,
+        result.compact,
+        result.small,
+        result.manifest,
+        result.manifest_json,
+        *result.chat_bundle,
+    ]:
+        assert Path(path).is_file() and final in Path(path).parents
+    assert str(left) not in (final / exporter.STAMP).read_text("utf-8")
+
+
+def test_a_long_export_keeps_its_lock_fresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lock is taken over when it is older than LOCK_STALE_S, so a live export must keep its own young."""
+    import os
+    import time
+
+    monkeypatch.setattr(exporter, "LOCK_BEAT_S", 0.05)
+    lock = tmp_path / ".x_stepscribe.lock"
+    with exporter._folder_lock(tmp_path, "x"):
+        old = time.time() - exporter.LOCK_STALE_S - 60
+        os.utime(lock, (old, old))
+        deadline = time.monotonic() + 10
+        while lock.stat().st_mtime < time.time() - 60 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert lock.stat().st_mtime > time.time() - 60
+    assert not lock.exists()
+
+
+def test_an_export_does_not_remove_a_lock_that_is_no_longer_its_own(tmp_path: Path) -> None:
+    lock = tmp_path / ".x_stepscribe.lock"
+    with exporter._folder_lock(tmp_path, "x"):
+        lock.write_text("another run")
+    assert lock.read_text() == "another run"

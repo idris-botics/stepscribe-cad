@@ -4,7 +4,9 @@
 
 Worker memory (`estimate_worker_mb`): a part-pool worker needs about WORKER_BASE_MB plus
 WORKER_MB_PER_KFACE per thousand faces of the largest part (MB per worker). The constants come
-from hardening/H3/worker_rss.py run on SO_5DOF_ARM100_Assembly.step and SO101 Assembly.step;
+from hardening/H3/worker_rss.py run on SO_5DOF_ARM100_Assembly.step and SO101 Assembly.step.
+A face with very many holes costs far more than its face count says, so each inner loop of the
+busiest face above WORKER_FREE_LOOPS adds WORKER_MB_PER_LOOP (measured on generated plates, docs/memory.md);
 `worker_count` keeps the estimate under RAM_SHARE of the memory that is free. On macOS the free figure
 is an approximation (`vm_stat`: free + inactive + speculative pages; inactive pages are reclaimable, not
 free), and the 60 % share absorbs the difference.
@@ -13,6 +15,7 @@ free), and the 60 % share absorbs the difference.
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
@@ -43,12 +46,14 @@ from stepscribe.models.schema import (
     Fillet,
     Hole,
     HolePattern,
+    InsideFacts,
     Part,
     Pocket,
     SemanticTag,
     ShapeClass,
     Slot,
 )
+from stepscribe.semantics.names import hint_name
 
 T = TypeVar("T")
 
@@ -73,6 +78,14 @@ class AnalyzeOptions:
     pivot_min_length_ratio: float | None = None
     precision: int = 4
     extra: dict[str, Any] = field(default_factory=dict)
+
+
+_BODY_SUFFIX = re.compile(r"_body\d+$")
+
+
+def base_name(name: str) -> str:
+    """The name of the part a body came from: ``plate_body2`` is a body of ``plate`` (see :func:`split_bodies`)."""
+    return _BODY_SUFFIX.sub("", name)
 
 
 def split_bodies(name: str, shape: TopoDS_Shape) -> list[tuple[str, TopoDS_Shape]]:
@@ -132,7 +145,9 @@ def analyze_geom(
     solid = is_valid_solid(shape)
     if not solid:
         w.append("shape is not a valid closed solid; results may be unreliable")
-    material = opts.extra.get("part_materials", {}).get(geom.name) or opts.material
+    given = opts.extra.get("part_materials", {})
+    # the body's own name first, then the part it came from: a material given for a part applies to every body
+    material = given.get(geom.name) or given.get(base_name(geom.name)) or opts.material
     density = opts.density
     if density is None and material:
         guess = guess_density(material)
@@ -140,7 +155,13 @@ def analyze_geom(
             density = guess[0]
         else:
             w.append(f"material '{material}' is not a known keyword; mass left unknown")
-    mass = mass_properties(shape, geom.name, density, material)
+    mass = mass_properties(
+        shape,
+        hint_name(geom.name, source_file),
+        density,
+        material,
+        allow_name_guess=not material,
+    )
     if (
         mass.mass_g is not None
     ):  # a range only where the density is an assumption (density_range.py)
@@ -183,6 +204,11 @@ def analyze_geom(
         w,
         lambda: classify_shape(geom, ob, mass.volume_mm3, mass.surface_area_mm2, holes, wall),
     )
+    inside: InsideFacts | None = None
+    if shape_class.label == "housing":
+        from stepscribe.features.inside import inside_facts
+
+        inside = _guarded("inside facts", None, w, lambda: inside_facts(geom, ob))
     part = Part(
         id="",
         name=geom.name,
@@ -203,6 +229,7 @@ def analyze_geom(
         pockets=pockets,
         color_rgb=color,
         min_wall_thickness_mm=wall[0] if wall else None,
+        inside=inside,
         warnings=[*geom.warnings, *w],
     )
     given = opts.extra.get("part_masses", {}).get(geom.name)
@@ -289,6 +316,10 @@ def analyze_brep_file(
 
 WORKER_BASE_MB = 340.0  # interpreter + OCC + numpy, measured 341 MB at 10 faces
 WORKER_MB_PER_KFACE = 45.0  # measured about 43 MB per 1000 faces (pool worker: 383 MB at 617 faces)
+WORKER_FREE_LOOPS = 200  # up to this many inner loops on one face, the face count tells enough
+WORKER_MB_PER_LOOP = (
+    1.0  # above it: measured 1.0 MB per loop (peaks of 472, 686 and 995 MB at 400, 600, 900)
+)
 RAM_SHARE = 0.6  # of the free memory that the part workers may use
 UNKNOWN_RAM_MAX_WORKERS = 4  # pool size when the OS does not say how much memory is free
 VM_STAT = "/usr/bin/vm_stat"
@@ -297,9 +328,16 @@ MAX_PAGE_SIZE = 1 << 20
 _UNSET: Any = object()
 
 
-def estimate_worker_mb(max_faces: int) -> float:
-    """Expected peak memory of one part worker, in MB, from the face count of the largest part."""
-    return WORKER_BASE_MB + WORKER_MB_PER_KFACE * max_faces / 1000.0
+def estimate_worker_mb(max_faces: int, max_loops: int = 0) -> float:
+    """Expected peak memory of one part worker, in MB.
+
+    *max_faces* is the face count of the largest part, *max_loops* the most inner loops (holes) on any one face.
+    """
+    return (
+        WORKER_BASE_MB
+        + WORKER_MB_PER_KFACE * max_faces / 1000.0
+        + WORKER_MB_PER_LOOP * max(0, max_loops - WORKER_FREE_LOOPS)
+    )
 
 
 def parse_vm_stat(text: str) -> int | None:
@@ -328,7 +366,9 @@ def parse_vm_stat(text: str) -> int | None:
 def _run_vm_stat(cmd: list[str], **kwargs: Any) -> Any:
     import subprocess
 
-    return subprocess.run(cmd, capture_output=True, check=False, **kwargs)  # noqa: S603
+    from stepscribe.procutil import spawn_kwargs
+
+    return subprocess.run(cmd, capture_output=True, check=False, **spawn_kwargs(), **kwargs)  # noqa: S603
 
 
 def macos_available_bytes(run: Any = None) -> int | None:
@@ -493,6 +533,7 @@ def worker_choice(
     available_bytes: int | None = _UNSET,
     cpus: int | None = None,
     jobs: int | None = None,
+    max_loops: int = 0,
 ) -> WorkerChoice:
     """Processes to use for part analysis, with the rule that decided.
 
@@ -519,7 +560,7 @@ def worker_choice(
         if mem_cap < n:
             n, rule = mem_cap, "unknown free memory"
     elif max_faces > 0:
-        per_worker = estimate_worker_mb(max_faces) * 1024**2
+        per_worker = estimate_worker_mb(max_faces, max_loops) * 1024**2
         mem_cap = max(1, int(RAM_SHARE * free / (per_worker * n_jobs)))
         if mem_cap < n:
             n, rule = mem_cap, "free memory"
@@ -532,9 +573,10 @@ def worker_count(
     available_bytes: int | None = _UNSET,
     cpus: int | None = None,
     jobs: int | None = None,
+    max_loops: int = 0,
 ) -> int:
     """Processes to use for part analysis (see :func:`worker_choice` for the rule that decided)."""
-    return worker_choice(n_parts, max_faces, available_bytes, cpus, jobs).workers
+    return worker_choice(n_parts, max_faces, available_bytes, cpus, jobs, max_loops).workers
 
 
 UNKNOWN_RAM_SPLIT_WORKERS = UNKNOWN_RAM_MAX_WORKERS  # the split rule uses the same limit
@@ -545,6 +587,7 @@ def may_split_bores(
     max_faces: int,
     available_bytes: int | None = _UNSET,
     jobs: int | None = None,
+    max_loops: int = 0,
 ) -> bool:
     """Whether the ray casts of a big part may be spread over the whole pool.
 
@@ -563,7 +606,7 @@ def may_split_bores(
     if free is None:
         return workers <= UNKNOWN_RAM_SPLIT_WORKERS
     n_jobs = max(1, jobs if jobs is not None else RUNNER.max_jobs)
-    per_worker = estimate_worker_mb(max_faces) * 1024**2
+    per_worker = estimate_worker_mb(max_faces, max_loops) * 1024**2
     return workers * per_worker * n_jobs <= RAM_SHARE * free
 
 
