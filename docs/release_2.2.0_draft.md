@@ -1,8 +1,8 @@
-# 2.2.0: draft release text (not released)
+# 2.2.0: release text
 
-A draft for the final release pull request. Nothing is bumped, tagged or published. `CHANGELOG.md` keeps its
-"Unreleased" heading and holds every change in full; this page is the short form and the note for people who compare
-their output with 2.1.0.
+The short form of this release, and the note for people who compare their output with 2.1.0. Written for the release
+pull request: the versions are set to 2.2.0 there, and nothing is tagged or published until the owner says so.
+`CHANGELOG.md` holds every change in full; its date is left for the owner to confirm.
 
 ## Draft changelog summary
 **2.2.0** reads more of a design and says more plainly what it does not know.
@@ -53,6 +53,8 @@ same ones.
 - The pack's read-me no longer says "deterministic" without a condition: the same file gives the same output on the same
   platform and dependency versions; the last digits of some numbers, and a symmetry statement for a part close to the
   search tolerance, can differ on another platform ([determinism.md](determinism.md)).
+- A thin-wall message names its basis in words ("Design guidance, not a standard: FDM at least twice the nozzle diameter
+  ...") where it used to print a web address. The numbers are the same.
 - Cut-out descriptions say the kind and direction ("Edge groove: ..., faces +Y, opens toward -Z").
 - With more than three "rests on, no fasteners" questions, a run asks three, each naming the other parts on its support;
   an answer in your own words covers them.

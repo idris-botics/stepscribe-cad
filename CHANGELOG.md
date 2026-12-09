@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.2.0 (date to be confirmed)
 
+- **Sources in the knowledge tables are written out.** Twelve source strings linked pages of shops and a blog; they now give the basis in words (a profile name, a thread definition, a manufacturer drawing, or "Design guidance, not a standard"). No value changes. The wall-thickness source is printed in the thin-wall weak-spot message, so that message has these words where it had a web address.
 - **Convex collision pieces for robot export (optional).** A physics engine commonly collides a mesh as its convex hull, which fills hollows and gaps. `--meshes --collision decompose` writes several convex pieces per link, one STL and one `<collision>` element each, with CoACD (MIT) from the new extra `stepscribe-cad[collision]`. It is off by default and slow; without the option the files are unchanged. See `docs/robot_validation.md`.
 - **Images where VTK cannot draw.** On a computer without working OpenGL, packs were written without any image. stepscribe now has its own software renderer (numpy, no new dependency) that draws them there, and the pack's read-me says it did. `STEPSCRIBE_RENDERER=auto|vtk|numpy` chooses; VTK stays the default wherever it works, so images do not change there.
 - **Mirror planes and symmetry axes are written one way on every platform.** Each normal and axis direction now has its largest component positive, and the lists are ordered by direction; before, the sign and order came from the platform's linear-algebra library. The same planes and axes are found, and the text is unchanged on the test models; in `report.json` some normals change sign and some lists change order.

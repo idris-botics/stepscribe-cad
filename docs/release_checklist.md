@@ -45,3 +45,5 @@ Together with the CHANGELOG and README, check each of these against the release 
   latest). GitHub made Node 24 the default for actions on 2026-06-16 and removed Node 20 from the runners on
   2026-09-23 (https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/); the v4 and v5
   actions above still run only because GitHub forces them onto Node 24, which every CI log says in a warning.
+  **Done (2026-12-07):** the pins were bumped and checked in pull request #50, with the other changes to
+  the workflows that came with it; the list above is the state before it.

@@ -150,6 +150,11 @@ volume and a density. All of it is marked as a draft needing human verification:
   part instances under their link IDs, and states which child link moves relative to each joint's
   parent. Its joint table labels designer-provided ranges as limits, collision-check sweeps as
   estimates (not mechanical limits), and missing limits as unknown;
+- a joint that closes a loop (a four-bar linkage, for example) is marked in `robot.json` (`closes_loop`, and a
+  `loop_closures` list) and left out of `robot.urdf`, since a URDF is one tree; the URDF header and the warnings name
+  it ("add it in your simulator as a constraint"). `robot.json` still lists every joint. A joint inside a closed loop
+  has no static holding value ("not computed: the joint is part of a closed loop"), because the load in a loop depends
+  on the forces the loop carries;
 - masses are estimates, and absent when no material is set (pass `--material`);
 - masses of models that are hollow or simplified outer skins are not reliable; bodies with complex or
   free-form geometry (section 9) are listed in the warnings;
